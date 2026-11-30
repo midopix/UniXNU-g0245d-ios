@@ -308,11 +308,16 @@ static void draw(unsigned now) {
     }
     line(6+i,b,0xff00ffff);
   }
+  /* v483: with BP_HISTORY 10 the history owns rows 6-15, so the PC-sample rows
+   * (12-15) would be overwritten anyway.  They are blanked, not deleted: put
+   * BP_HISTORY back to 6 and the sampling panel returns as it was. */
+  if (BP_HISTORY <= 6) {
   first = sample_count > 8 ? sample_count-8 : 0;
   for (unsigned i=0;i<4;++i) {
     struct pc_sample *a=&samples[(first+i*2)%8],*c=&samples[(first+i*2+1)%8];
     snprintf(b,sizeof(b),"PC %us p%d %.10s %llx/%x | %us p%d %.10s %llx/%x",a->second,a->pid,a->name,a->pc,(unsigned)a->psr,c->second,c->pid,c->name,c->pc,(unsigned)c->psr);
     line(12+i,b,0xffaaaaaa);
+  }
   }
   bar(16," Kernel console (latest lines; an IRQ-off hard lock stops refresh)",0xffffff00,BP_BAR_SECTION);
   {
