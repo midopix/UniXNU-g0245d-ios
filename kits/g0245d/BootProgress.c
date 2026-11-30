@@ -620,6 +620,10 @@ void boot_progress_refresh_now(void) {
 }
 
 int boot_progress_active(void) { return enabled != 0; }
+// v476: tell the caller whether boot_progress_bind() actually accepted the
+// framebuffer.  The old boot-diag-fb path could not distinguish "bound" from
+// "bind rejected" because bind_result is file-static.
+int boot_progress_bound(void) { return enabled && display.bound && display.frame != 0; }
 int boot_progress_pulse_anchor(uintptr_t base,uint64_t bytes,unsigned w,unsigned h,unsigned rb) {
   int accepted=enabled && bp_pulse_register(&pulse,base,bytes,w,h,rb);
   if(accepted)bp_panic_bind(&boot_progress_panic_vinfo,base,w,h,rb);
