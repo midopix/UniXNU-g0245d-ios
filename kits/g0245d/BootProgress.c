@@ -757,7 +757,7 @@ void boot_progress_putc(char c) {
   if (!enabled || !take()) return;
   bp_char(&state,c);
   unsigned now=seconds();
-  if (!started && !state.frozen && c=='\n' && now!=last_draw) draw(now);
+  if (c=='\n' && now!=last_draw) { last_draw=now; draw(now); }
   release();
 }
 void boot_progress_stage(const char *text) {
@@ -770,7 +770,12 @@ void boot_progress_stage(const char *text) {
     text=stamped;
   }
   bp_stage(&state,text,now);
-  if (!started && !state.frozen) draw(now);
+  /* g0245d v485: 原来只有 started==0 时才在 stage 里重绘；started 之后面板
+     完全依赖 IRQ 里的 boot_progress_poll()，而那个调用自 v283 起就不可达
+     （见 boot_progress_poll 的注释）。所以内核一旦停止往控制台打字，屏幕就
+     定格 —— v482/v483/v484 照片里的"硬锁"其实都是"没人再画了"。改为每条
+     stage 最多每秒重绘一次，观测不再依赖中断。 */
+  if (now != last_draw) { last_draw = now; draw(now); }
   release();
 }
 // sirius-spawn-log=1: one console line per exec and per exit, with the second, so a capture shows which jobs run, restart or get killed
@@ -787,7 +792,7 @@ void boot_progress_process_stage(int pid,const char *name,const char *text) {
   if(!strncmp(text,"exec process signature",22))census_note(name,0);
   snprintf(stamped,sizeof(stamped),"target pid=%d %.24s %.70s",pid,name,text);
   bp_stage(&state,stamped,now);
-  if(!started && !state.frozen)draw(now);
+  if (now != last_draw) { last_draw = now; draw(now); }
   release();
 }
 void boot_progress_exit(int pid,const char *name,int status,unsigned ns,uint64_t code) {
@@ -911,7 +916,9 @@ void boot_progress_irq(uint64_t pc,uint64_t psr,uint64_t sp) {
       }
     }
   }
-  if (!enabled || state.frozen || !take()) return;
+  /* g0245d v485: 不再因为 state.frozen 跳过计数 —— 那样 IRQ= 永远停在 0，
+     读数时无法判断中断到底有没有在跑。 */
+  if (!enabled || !take()) return;
   ++irq_count;last_pc=pc;last_psr=psr;last_sp=sp;boot_progress_last_pc=pc;
   unsigned now=seconds();
   if(now!=sample_second) {
@@ -929,22 +936,29 @@ void boot_progress_irq(uint64_t pc,uint64_t psr,uint64_t sp) {
   boot_progress_poll();
 }
 void boot_progress_poll(void) {
-  if (!enabled || state.frozen || !take()) return;
+  /* g0245d v485: 这里原来有一段
+   *     if(state.frozen){ ... msr daifset,#15; for(;;) wfe; }
+   * 冻结（stall=30s，boot-progress=1 时才生效）会关中断并把 CPU 永久停在 WFE。
+   * 当前用的是 boot-progress=2（continuous），这条路本来不会走；但它把"一次
+   * 静默"翻译成"整机死掉"的风险太大，直接删掉，改为每秒重绘一次。
+   * 真正让面板定格的是另一件事：sleh.c 的 IRQ 派发块（v283）在函数末尾提前
+   * return，把 boot_progress_irq() 变成了死代码，于是 poll() 从来没被调用过，
+   * 面板只能靠 stage/console 这两条路重绘（v485 已把 IRQ 钩子挪到派发前）。 */
+  static const char v485_tag[] = "v485 keepalive no park";
+  (void)v485_tag;
+  if (!enabled || !take()) return;
   unsigned now=seconds();
   unsigned offline=native_virtio_ready && !native_ufs_blocks_published;
   unsigned reason=bp_poll(&state,now,
     offline ? native_virtio_read_requests : __atomic_load_n(&native_ufs_block_reads,__ATOMIC_RELAXED),
     offline ? native_virtio_verified_blocks : __atomic_load_n(&native_ufs_verified_blocks,__ATOMIC_RELAXED),
     offline ? native_virtio_read_failures : __atomic_load_n(&native_ufs_block_failures,__ATOMIC_RELAXED));
-  if (state.frozen) { render_snapshot=state;draw(now); }
   boot_progress_reason=reason;
-  if(state.frozen) {
-    boot_progress_reason=reason;boot_progress_frozen=1;
-    boot_progress_stop_checkpoint();
-    // Intentionally retain the complete screen. No reset, storage writes,
-    // unsafe MMIO snapshot, panic lock, or resubmission of in-flight I/O.
-    __asm__ volatile("msr daifset,#15\n\tdsb sy" ::: "memory");
-    for (;;) __asm__ volatile("wfe");
+  static unsigned poll_draw_second;
+  if (now!=poll_draw_second) {
+    poll_draw_second=now;
+    render_snapshot=state;
+    draw(now);
   }
   release();
 }
@@ -1395,7 +1409,7 @@ void boot_progress_start(void) {
   }
   if(kernel_thread_start_priority(touch_monitor,0,BASEPRI_KERNEL,&thread)==KERN_SUCCESS)thread_deallocate(thread);
   boot_progress_stage(state.continuous ?
-    "monitor continuous: deadlines warn only; OS remains running" :
+    "v485 monitor continuous: deadlines warn only; OS keeps running" :
     "monitor armed: idle 30s / total 120s; IRQs required for hard stalls");
 }
 
