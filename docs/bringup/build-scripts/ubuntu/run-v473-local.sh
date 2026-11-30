@@ -1,0 +1,79 @@
+#!/bin/bash
+# 本机 Ubuntu 构建 v473（接续 v472，全局递增）。
+# 源码 = v471 全量补丁（118 文件，从私有仓 artifacts/xnu-work-v471/ 恢复）+ DASH-v2 结构化仪表盘。
+# DASH-v2 借鉴 OPPO R11 分区设计：header 秒表 + 每子系统一行 + 自述行，用 v471 真值变量。
+# 源码改动在 tree/.cache/xnu-work/osfmk/arm/arm_init.c（g0245d_dash_render，
+# 由 g0245d_hb 每拍整块重写 N-10..N-18（N-1..N-9 是 v471 活跃判读行）；
+# gate 串 "DASH-v2 dashboard render"。备份：arm_init.c.v471-bak。
+# 回滚：xnu-work 先 reset --hard aca3bea 再 apply v471 全量补丁。
+set -o pipefail
+export V365_BASE=/home/myth
+export V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
+export V365_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
+export V429_OUT=/home/myth/g0245d-auto/auto/v473
+export UNIXNU_TOOLCHAIN=/home/myth/WorkBuddy/2026-11-18-16-21-42/G0245D/workspace/tmp/unixnu-toolchain
+export PATH="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin:$UNIXNU_TOOLCHAIN/bin:/home/myth/.workbuddy/binaries/gitlocal/bin:/home/myth/.workbuddy/binaries/python/envs/default/bin:$PATH"
+export BISON_PKGDATADIR=/home/myth/.workbuddy/binaries/gitlocal/root/usr/share/bison
+export M4=/home/myth/.workbuddy/binaries/gitlocal/root/usr/bin/m4
+export XNU_BOOT_PROGRESS=1
+UX=/home/myth/WorkBuddy/2026-11-18-16-21-42/G0245D/src/unixnu-g0245d/unixnu-src
+O=$UX/out/g0245d/ios-16.5-20F66/g0245d
+OBJ=$O/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837
+mkdir -p "$V429_OUT"; cd "$UX" || exit 1
+UK=$OBJ/mach.development.bcm2837.unstripped
+K=$O/kernel/kernel.macho
+P=$O/payload/payload.img
+MC=/home/myth/.workbuddy/binaries/gitlocal/bin/mcopy
+
+echo "=== 0) force recompile touched .o (v471 patch + DASH), KEEP OBJ tree ==="
+# NEVER rm -rf OBJ: unixnu skips the component/boot-progress prepare steps when
+# OBJ is absent, which silently drops XNU_BOOT_PROGRESS=1 and all component flags.
+for n in arm_init startup bsd_init kern_exec kern_exit video_console pmap sleh corecrypto_sha2; do
+  find "$OBJ" -name "$n.o" -type f -print -delete 2>/dev/null
+done
+rm -f "$UK" "$OBJ/.boot-progress-mode"
+
+echo "=== 1) build kernel ==="
+./unixnu build kernel -D "$V365_DEV" --os ios-16.5-20F66 --local-module "soc:msm8996=$V365_SOC" >"$V429_OUT/kernel-build.log" 2>&1
+RC=$?
+echo "build kernel rc=$RC"
+if [ ! -f "$UK" ]; then echo NO_KERNEL; tail -80 "$V429_OUT/kernel-build.log"; exit 1; fi
+grep -n -iE 'error:|undefined|failed' "$V429_OUT/kernel-build.log" | tail -20
+
+echo "=== 2) prelink ==="
+./unixnu prelink --skip-prelink -D "$V365_DEV" --os ios-16.5-20F66 --local-module "soc:msm8996=$V365_SOC" --unique-chip-id 0x47403234 >"$V429_OUT/prelink.log" 2>&1 || { echo PRELINK_FAILED; tail -20 "$V429_OUT/prelink.log"; exit 1; }
+
+echo "=== 3) HARD GATES ===" 
+# Gate A: DASH-v1 gate string in kernel (must be >4 bytes literal, volatile)
+N=$(strings "$K" | grep -cF 'DASH-v2 dashboard render' || true)
+echo "  gate A DASH-v1 string count = $N"
+[ "$N" -ge 1 ] || { echo GATE_FAIL_NO_DASH; exit 1; }
+# Gate B: boot-progress instrumentation still present
+for p in 'PE initialized' 'arm_vm_init enter' 'load_init_program enter'; do
+  M=$(strings "$K" | grep -cF "$p" || true); echo "  gate B [$M] $p"
+  [ "$M" -ge 1 ] || { echo GATE_FAIL_BOOT_PROGRESS; exit 1; }
+done
+
+echo "=== 4) payload (full PATH; cctools strip via UNIXNU_TOOLCHAIN) ==="
+./unixnu payload -D "$V365_DEV" --os ios-16.5-20F66 --local-module "soc:msm8996=$V365_SOC" --unique-chip-id 0x47403234 >"$V429_OUT/payload.log" 2>&1
+PRC=$?; echo "payload rc=$PRC"; tail -12 "$V429_OUT/payload.log"
+[ "$PRC" = 0 ] || exit 1
+grep -q 'staged kernel stripped to' "$V429_OUT/payload.log" || { echo GATE_FAIL_NOT_STRIPPED; exit 1; }
+
+echo "=== 5) FAT kernel size gate (<17MB) ==="
+rm -f /tmp/kchk-dash.macho
+"$MC" -n -i "$P" ::/EFI/UniXNU/Payloads/kernel.macho /tmp/kchk-dash.macho || { echo FAT_EXTRACT_FAILED; exit 1; }
+KSZ=$(stat -c%s /tmp/kchk-dash.macho)
+echo "  FAT kernel = $KSZ bytes"
+[ "$KSZ" -lt 17000000 ] || { echo GATE_KERNEL_TOO_BIG; exit 1; }
+
+echo "=== 6) unixnu.toml readable gate ==="
+rm -f /tmp/chk-dash.toml
+"$MC" -n -i "$P" ::/EFI/UniXNU/unixnu.toml /tmp/chk-dash.toml || { echo TOML_EXTRACT_FAILED; exit 1; }
+grep -c 'entry' /tmp/chk-dash.toml
+
+echo "=== 7) pack ==="
+python3 "$V365_DEV/tools/pack_fd.py" --base /home/myth/g0245d-clean/assets/stock-boot-trimmed.img --fd /home/myth/g0245d-clean/assets/GOOD-fd-bootshim-v195.bin --ramdisk "$P" --out "$V429_OUT/boot.img" >"$V429_OUT/pack.log" 2>&1 || { echo PACK_FAILED; tail -20 "$V429_OUT/pack.log"; exit 1; }
+cp "$K" "$V429_OUT/kernel.macho"; cp "$P" "$V429_OUT/payload.img"
+(cd "$V429_OUT" && md5sum boot.img kernel.macho payload.img > MD5.txt)
+echo "BUILD_DONE v473 boot.img md5=$(md5sum "$V429_OUT/boot.img" | cut -d' ' -f1) FAT_kernel=$KSZ"
