@@ -399,11 +399,60 @@ static void draw(unsigned now) {
       }
       extern unsigned int g0245d_gicr_off,g0245d_gicr_waker,
                           g0245d_gicr_isen,g0245d_gicr_igrp;
+      /* g0245d v494: expose the timer/CPU side on the same row. */
+      extern unsigned int g0245d_setpop_count;
+      uint64_t v494_cval=__builtin_arm_rsr64("CNTV_CVAL_EL0");
+      uint64_t v494_now=__builtin_arm_rsr64("CNTVCT_EL0");
+      uint64_t v494_da=__builtin_arm_rsr64("DAIF");
+      long long v494_delta=(long long)(v494_cval-v494_now);
+      if(v494_delta>9999999LL)v494_delta=9999999LL;
+      if(v494_delta<-9999999LL)v494_delta=-9999999LL;
       snprintf(b,sizeof(b),"GIC EL=%llu SRE=%llu PMR=%llx GRP1=%llu GICD=%08x irqE=%llu | R o=%x w=%x i=%x g=%x",
         vg_el,vg_sre,vg_pmr,vg_grp,(unsigned)g0245d_rb_gicd_ctlr,
         (unsigned long long)__atomic_load_n(&irq_entries,__ATOMIC_RELAXED),
         g0245d_gicr_off,g0245d_gicr_waker,g0245d_gicr_isen,g0245d_gicr_igrp);
       line(37,b,0xffffff00);
+      /* g0245d v495: sample the CPU interface.  CNTV ISTATUS and
+       * ICC_HPPIR1_EL1 are transient, so latch the worst case seen. */
+      static unsigned int v495_ct_seen, v495_hmin = 0x3ffu;
+      static const char volatile v495_tag[] = "g0245d v495 cpu iface probe";
+      unsigned int v495_ct =
+          (unsigned int)(__builtin_arm_rsr64("CNTV_CTL_EL0") & 7ULL);
+      unsigned int v495_hp1 =
+          (unsigned int)(__builtin_arm_rsr64("ICC_HPPIR1_EL1") & 0xffffffULL);
+      unsigned int v495_rpr =
+          (unsigned int)(__builtin_arm_rsr64("ICC_RPR_EL1") & 0xffULL);
+      (void)v495_tag[0];
+      v495_ct_seen |= v495_ct;
+      if (v495_hp1 < v495_hmin) v495_hmin = v495_hp1;
+      /* g0245d v496: who consumes the pending Group-1 interrupt?
+       * h1 = instantaneous HPPIR1; ak = interrupts we acked ourselves. */
+      static unsigned int v496_ack;
+      static unsigned int v501_n, v501_wk, v501_ds, v501_ds2, v501_pd;
+      static unsigned int v501_i0, v501_i1, v501_iw, v501_iar = 0x3ffu;
+      extern void g0245d_gic_probe2(unsigned int *, unsigned int *,
+          unsigned int *, unsigned int *, unsigned int *, unsigned int *,
+          unsigned int *, unsigned int *);
+      /* g0245d v501: v500's audit had a broken SGI encoding (Aff2 shifted
+       * into the INTID field), so its "nothing delivered" result was
+       * meaningless.  Redo the SGI, clear a known-good enable to see
+       * whether NS writes land at all, and read WAKER / DS / pending. */
+      if ((++v501_n & 3u) == 0u) {
+        unsigned long long v501_old = __builtin_arm_rsr64("DAIF");
+        __asm__ volatile("msr daifset, #2" ::: "memory");
+        g0245d_gic_probe2(&v501_wk, &v501_ds, &v501_ds2, &v501_pd,
+            &v501_i0, &v501_i1, &v501_iw, &v501_iar);
+        if ((v501_old & 0x80ULL) == 0ULL) {
+          __asm__ volatile("msr daifclr, #2" ::: "memory");
+        }
+      }
+      (void)v496_ack; (void)v495_ct_seen; (void)v495_rpr; (void)v495_ct;
+      (void)v495_hmin;
+      snprintf(b,sizeof(b),"v501 wk=%x ds=%x ds2=%x pd=%08x i=%x c=%x w=%x s=%03x irq=%u da=%x",
+        v501_wk,v501_ds,v501_ds2,v501_pd,v501_i0,v501_i1,v501_iw,v501_iar,
+        (unsigned)__atomic_load_n(&irq_entries,__ATOMIC_RELAXED),
+        (unsigned)((v494_da>>6)&0xf));
+      line(39,b,0xffffff00);
     }
     if(&armcpu_smp_requested){
       unsigned n=(unsigned)snprintf(b,sizeof(b),"SMP req=%u run=%u cond=%u boot=%x |",

@@ -143,6 +143,12 @@ volatile uint32_t ufs8996_ud_d0      = 0u;
 volatile uint32_t ufs8996_ud_d1      = 0u;
 volatile uint32_t ufs8996_ud_d2      = 0u;
 volatile uint32_t ufs8996_ud_d3      = 0u;
+/* g0245d v465: label tail words -- scratch payload carries 16 label
+ * chars (bytes 12..27), readback packs bytes 0..31 into d0..d7. */
+volatile uint32_t ufs8996_ud_d4      = 0u;
+volatile uint32_t ufs8996_ud_d5      = 0u;
+volatile uint32_t ufs8996_ud_d6      = 0u;
+volatile uint32_t ufs8996_ud_d7      = 0u;
 /* g0245d v435: 4-block rolling checksum over the userdata start
  * blocks; ckn = number of consecutive reads completed with GOOD. */
 volatile uint32_t ufs8996_ud_ck      = 0u;
@@ -1040,7 +1046,7 @@ static DeviceDescriptorResult v394QueryDevice(
                        (f2fs ? 4u : 0u);
       /* g0245d v433: pack the first 16 bytes into four words for the
        * pinned row (k is already in scope here). */
-      for (k = 0; k < 4u; k++) {
+      for (k = 0; k < 8u; k++) {
         uint32_t w = ((uint32_t)g0245d_ufs_data_va[k * 4u + 0]) |
                      ((uint32_t)g0245d_ufs_data_va[k * 4u + 1] <<  8) |
                      ((uint32_t)g0245d_ufs_data_va[k * 4u + 2] << 16) |
@@ -1049,6 +1055,10 @@ static DeviceDescriptorResult v394QueryDevice(
         if (k == 1u) { ufs8996_ud_d1 = w; }
         if (k == 2u) { ufs8996_ud_d2 = w; }
         if (k == 3u) { ufs8996_ud_d3 = w; }
+        if (k == 4u) { ufs8996_ud_d4 = w; }
+        if (k == 5u) { ufs8996_ud_d5 = w; }
+        if (k == 6u) { ufs8996_ud_d6 = w; }
+        if (k == 7u) { ufs8996_ud_d7 = w; }
       }
     }
     g0245d_trace_u("v430 ud sig", ufs8996_ud_sig);
@@ -1188,7 +1198,9 @@ void v446_scratch_write_impl(unsigned int a, unsigned int b,
     /* g0245d v450: lbl arrives as a full 64-bit pointer (v448
      * truncated it to 32 bits -- the ldrsb abort). */
     unsigned ci;
-    for (ci = 0; ci < 8u; ci++) {
+    /* g0245d v465: 16 label chars (bytes 12..27) so the next boot's
+     * v432 row shows the full dying label, not just its first 4. */
+    for (ci = 0; ci < 16u; ci++) {
       char ch = '.';
       if (lbl != 0 && lbl[ci] >= 0x20 && lbl[ci] < 0x7f) { ch = lbl[ci]; }
       data[12 + ci] = (uint8_t)ch;
