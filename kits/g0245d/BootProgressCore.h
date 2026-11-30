@@ -4,7 +4,10 @@
 #define SHENG_BOOT_PROGRESS_CORE_H
 #define BP_COLS 120
 #define BP_LOGS 14
-#define BP_HISTORY 6
+/* v483: 10, so one photograph can show ten step probes at once.  The four
+   PC-sample rows that used to sit on rows 12-15 are blanked while this is >6
+   (see BootProgress.c) -- they only ever read "PC 0s p0 0/0" on this board. */
+#define BP_HISTORY 10
 struct bp_history { unsigned seconds; char text[BP_COLS]; };
 struct bp_core {
   unsigned seconds, activity_at, limit, stall, frozen, reason, continuous;
@@ -16,6 +19,10 @@ struct bp_core {
 static void bp_copy(char *out, const char *in) {
   unsigned n = 0;
   while (n < BP_COLS-1 && in[n]) { out[n] = in[n]; ++n; }
+  /* bsd_init_kprintf passes literals that end in "\n"; the renderer shows any
+     non-printable byte as '?', which is why every stage line used to end in a
+     question mark.  Trim it so the row reads as the stage name only. */
+  while (n && (out[n-1] == '\n' || out[n-1] == '\r')) { --n; }
   out[n] = 0;
 }
 static void bp_stage(struct bp_core *s, const char *text, unsigned now) {
