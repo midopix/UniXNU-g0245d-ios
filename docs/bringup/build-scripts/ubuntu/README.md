@@ -22,7 +22,13 @@
 bash run-v456bp-local.sh 2>&1 | tee /tmp/build-v456bp.log   # boot-progress 基线
 bash run-v457prb-local.sh 2>&1 | tee /tmp/build-v457prb.log  # panic screen
 bash run-v458prb-local.sh 2>&1 | tee /tmp/build-v458prb.log  # stage4 reset
+bash run-v472dash-local.sh 2>&1 | tee /tmp/build-v472dash.log # DASH-v1 仪表盘（当前主线）
 ```
+
+> `run-v472dash-local.sh` 需要 DASH 版 `arm_init.c`（本目录 `arm_init.c.dash-v1-bak`
+> 即改好的源码副本），换机时 copy 回
+> `out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work/osfmk/arm/arm_init.c` 再跑。
+> 版本号接续 Windows 侧 v471 全局递增（不是按机器分 lineage）。
 
 ## 本机 PATH 铁律（已写进各脚本）
 
@@ -39,5 +45,6 @@ bash run-v458prb-local.sh 2>&1 | tee /tmp/build-v458prb.log  # stage4 reset
 | v456bp | `ffbbe68cf007de4150f12824ad395241` |
 | v457prb | `405475c439407f46f4ec7ce12a976bf6` |
 | v458prb | `8f0f765eeebe0cd9ffc15fe0831d064c` |
+| v472dash | `a75256b24f88ab2be982754f4bb7ba94` |
 
 md5 与 Windows 侧不同属正常（bsd_init.c lineage 差异，功能等价）。
