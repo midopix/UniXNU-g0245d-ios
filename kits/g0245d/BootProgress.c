@@ -276,8 +276,12 @@ static void draw(unsigned now) {
   // Session/build label from the sheng-build-tag boot argument (e.g. ks-001, gpu-003), so a photograph says which image it is.
   if(build_tag[0]) snprintf(b,sizeof(b)," [%s] %s",build_tag,title); else snprintf(b,sizeof(b)," %s",title);
   bar(0, b, 0xffffffff, visible->reason && !visible->continuous ? BP_BAR_STOP : BP_BAR_LIVE);
-  snprintf(b,sizeof(b),"time=%us idle=%us IRQ=%llu monitor=%llu lost=%u root=%d procs=%d free=%u",
-    now, now-visible->activity_at, irq_count, thread_count, visible->dropped,
+  /* g0245d v486: IRQ=<taken>/<entries>.  entries 在锁竞争时也会加，taken 只在
+     拿到记录器锁后加 —— 两个数的差值就能区分"没有中断"和"有中断但画不出来"。 */
+  snprintf(b,sizeof(b),"time=%us idle=%us IRQ=%llu/%llu monitor=%llu lost=%u root=%d procs=%d free=%u",
+    now, now-visible->activity_at, irq_count,
+    (unsigned long long)__atomic_load_n(&irq_entries,__ATOMIC_RELAXED),
+    thread_count, visible->dropped,
     native_owner_root_accepted, nprocs, vm_page_free_count); line(1,b,0xffffffff);
   snprintf(b,sizeof(b),"%s requests=%llu verified4K=%llu failures=%llu integrity=%u published=%u",
     native_virtio_ready && !native_ufs_blocks_published ? "OFFLINE VIRTIO" : "UFS",
@@ -381,8 +385,24 @@ static void draw(unsigned now) {
     __asm__ volatile("mrs %0,daif" : "=r"(daif));
     snprintf(b,sizeof(b),"TIMER vct=%llx cval=%llx ctl=%llx DAIF=%llx (read-only monitor sample)",vct,cval,ctl,daif);
     if(!(&native_touch_stage_req && native_touch_stage_req))line(42,b,0xffaaaaaa);
-    snprintf(b,sizeof(b),"CPU IRQ phase=%u id=%u quiesce=%u halt=%u; phase 0=exit 2=clock 4=IPI 6=EOI",
-      armcpu_irq_phase,armcpu_irq_id,armcpu_quiesce_calls,armcpu_halt_calls);line(37,b,0xffffff00);
+    /* g0245d v486: GIC 状态直接读系统寄存器（只读、无副作用）。pmr=0 或
+       grp1=0 就是"定时器早过期但一个 IRQ 都不来"的直接原因；el=2 则说明内核
+       没跑在 EL1，中断被路由到 EL2，XNU 的向量根本收不到。 */
+    {
+      extern unsigned int g0245d_rb_gicd_ctlr;
+      unsigned long long vg_el=(__builtin_arm_rsr64("CurrentEL")>>2)&3;
+      unsigned long long vg_sre=__builtin_arm_rsr64("ICC_SRE_EL1")&1;
+      unsigned long long vg_pmr=0,vg_grp=0;
+      if(vg_sre){
+        vg_pmr=__builtin_arm_rsr64("ICC_PMR_EL1")&0xff;
+        vg_grp=__builtin_arm_rsr64("ICC_IGRPEN1_EL1")&1;
+      }
+      snprintf(b,sizeof(b),"GIC EL=%llu SRE=%llu PMR=%llx GRP1=%llu GICD=%08x irqE=%llu | phase=%u id=%u",
+        vg_el,vg_sre,vg_pmr,vg_grp,(unsigned)g0245d_rb_gicd_ctlr,
+        (unsigned long long)__atomic_load_n(&irq_entries,__ATOMIC_RELAXED),
+        armcpu_irq_phase,armcpu_irq_id);
+      line(37,b,0xffffff00);
+    }
     if(&armcpu_smp_requested){
       unsigned n=(unsigned)snprintf(b,sizeof(b),"SMP req=%u run=%u cond=%u boot=%x |",
         armcpu_smp_requested,armcpu_smp_running,armcpu_smp_conduit,armcpu_boot_mpidr&0xffffff);
