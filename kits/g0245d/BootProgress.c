@@ -686,6 +686,7 @@ void boot_progress_bind(uintptr_t base,unsigned w,unsigned h,unsigned rb,unsigne
       h >= 560 && h <= 4096 && rb >= w*4 && rb <= 65536 &&
       base <= UINTPTR_MAX-(uint64_t)h*rb) {
     display.frame=base;display.width=w;display.height=h;display.stride=rb;
+    display.depth=32;display.flip=0;display.xoff=0;   // v479: explicit generic geometry
     // Readable at arm's length on a 1080-wide phone panel: one pixel per font pixel is unreadable
     // there, and two still leaves 90 columns.
     display.scale=w>=2160 && h>=1400?3:(w>=1000?2:1);
@@ -707,15 +708,22 @@ void boot_progress_bind(uintptr_t base,unsigned w,unsigned h,unsigned rb,unsigne
 // pointer from boot_args->Video.v_baseAddr through the boot TTBR0 identity
 // window all the way to Stage 5.  Accept that exact pointer when the caller
 // explicitly opts in with boot-diag-fb=1 and the kit is not already owned.
-void boot_progress_bind_identity(uintptr_t base,unsigned w,unsigned h,unsigned rb,unsigned depth) {
+void boot_progress_bind_identity_ex(uintptr_t base,unsigned w,unsigned h,unsigned rb,
+                                    unsigned depth,unsigned flip,unsigned xoff) {
   if (!enabled || !take()) return;
   ++bind_count;bind_base=base;bind_depth=depth;bind_result=1;
   if (boot_progress_display_owned) { bind_result=2;release(); return; }
   display.bound=0;
-  if (base != 0 && depth == 32 && w >= 720 && w <= 4096 &&
-      h >= 560 && h <= 4096 && rb >= w*4 && rb <= 65536 &&
+  // v479: G0245D reports depth=24 with stride=3240 (=1080*3).  The old
+  // depth==32 / rb>=w*4 gate rejected that (photo: res=1 cnt=11 drawn=0).
+  // Accept both 24 and 32 here; bp_px() handles the byte order and the
+  // console's 180-degree + xoff orientation correction.
+  unsigned bpp = (depth == 24 || depth == 32) ? depth/8 : 0;
+  if (base != 0 && bpp && w >= 720 && w <= 4096 &&
+      h >= 560 && h <= 4096 && rb >= (uint64_t)w*bpp && rb <= 65536 &&
       base <= UINTPTR_MAX-(uint64_t)h*rb) {
     display.frame=base;display.width=w;display.height=h;display.stride=rb;
+    display.depth=depth;display.flip=flip;display.xoff=xoff;
     display.scale=w>=2160 && h>=1400?3:(w>=1000?2:1);
     memset(display.previous,0xff,sizeof(display.previous));
     for(unsigned i=0;i<48;++i) display.previous[i][BP_COLS-1]=0;
@@ -727,6 +735,11 @@ void boot_progress_bind_identity(uintptr_t base,unsigned w,unsigned h,unsigned r
     draw(seconds());
   }
   release();
+}
+
+// Keep the v477 five-argument entry point for any existing caller.
+void boot_progress_bind_identity(uintptr_t base,unsigned w,unsigned h,unsigned rb,unsigned depth) {
+  boot_progress_bind_identity_ex(base,w,h,rb,depth,0,0);
 }
 
 void boot_progress_putc(char c) {

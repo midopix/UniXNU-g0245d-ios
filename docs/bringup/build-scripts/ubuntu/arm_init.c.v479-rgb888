@@ -1,0 +1,2553 @@
+#include <kern/boot_progress.h>
+/*
+ * Copyright (c) 2007-2021 Apple Inc. All rights reserved.
+ *
+ * @APPLE_OSREFERENCE_LICENSE_HEADER_START@
+ *
+ * This file contains Original Code and/or Modifications of Original Code
+ * as defined in and that are subject to the Apple Public Source License
+ * Version 2.0 (the 'License'). You may not use this file except in
+ * compliance with the License. The rights granted to you under the License
+ * may not be used to create, or enable the creation or redistribution of,
+ * unlawful or unlicensed copies of an Apple operating system, or to
+ * circumvent, violate, or enable the circumvention or violation of, any
+ * terms of an Apple operating system software license agreement.
+ *
+ * Please obtain a copy of the License at
+ * http://www.opensource.apple.com/apsl/ and read it before using this file.
+ *
+ * The Original Code and all software distributed under the License are
+ * distributed on an 'AS IS' basis, WITHOUT WARRANTY OF ANY KIND, EITHER
+ * EXPRESS OR IMPLIED, AND APPLE HEREBY DISCLAIMS ALL SUCH WARRANTIES,
+ * INCLUDING WITHOUT LIMITATION, ANY WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE, QUIET ENJOYMENT OR NON-INFRINGEMENT.
+ * Please see the License for the specific language governing rights and
+ * limitations under the License.
+ *
+ * @APPLE_OSREFERENCE_LICENSE_HEADER_END@
+ */
+/*
+ * @OSF_COPYRIGHT@
+ */
+
+#include <debug.h>
+#include <mach_ldebug.h>
+#include <mach_kdp.h>
+
+#include <kern/misc_protos.h>
+#include <kern/thread.h>
+#include <kern/timer_queue.h>
+#include <kern/processor.h>
+#include <kern/startup.h>
+#include <kern/debug.h>
+#include <prng/random.h>
+#include <kern/ecc.h>
+#include <machine/machine_routines.h>
+#include <machine/commpage.h>
+#if HIBERNATION
+#include <machine/pal_hibernate.h>
+#endif /* HIBERNATION */
+/* ARM64_TODO unify boot.h */
+#if __arm64__
+#include <pexpert/arm64/apple_arm64_common.h>
+#include <pexpert/arm64/boot.h>
+#else
+#error Unsupported arch
+#endif
+#include <pexpert/arm/consistent_debug.h>
+#include <pexpert/device_tree.h>
+#include <arm64/proc_reg.h>
+#include <arm/pmap.h>
+#include <arm/caches_internal.h>
+#include <arm/cpu_internal.h>
+#include <arm/cpu_data_internal.h>
+#include <arm/cpuid_internal.h>
+#include <arm/misc_protos.h>
+#include <arm/machine_cpu.h>
+#include <arm/rtclock.h>
+#include <vm/vm_map.h>
+
+#include <libkern/kernel_mach_header.h>
+#include <libkern/stack_protector.h>
+#include <libkern/section_keywords.h>
+#include <san/kasan.h>
+#include <sys/kdebug.h>
+
+#include <pexpert/pexpert.h>
+
+#ifndef G0245D_SKIP_WFE_TIMEOUT
+#define G0245D_SKIP_WFE_TIMEOUT 1
+#endif
+
+#include <console/serial_protos.h>
+
+#if CONFIG_TELEMETRY
+#include <kern/telemetry.h>
+#endif
+#if MONOTONIC
+#include <kern/monotonic.h>
+#endif /* MONOTONIC */
+
+#if KPERF
+#include <kperf/kptimer.h>
+#endif /* KPERF */
+
+#if HIBERNATION
+#include <IOKit/IOPlatformExpert.h>
+#endif /* HIBERNATION */
+
+extern void     patch_low_glo(void);
+extern int      serial_init(void);
+extern void sleep_token_buffer_init(void);
+
+extern vm_offset_t intstack_top;
+#if __arm64__
+extern vm_offset_t excepstack_top;
+#endif
+
+extern const char version[];
+extern const char version_variant[];
+extern int      disableConsoleOutput;
+
+int             pc_trace_buf[PC_TRACE_BUF_SIZE] = {0};
+int             pc_trace_cnt = PC_TRACE_BUF_SIZE;
+int             debug_task;
+
+SECURITY_READ_ONLY_LATE(bool) static_kernelcache = false;
+
+#if HAS_BP_RET
+/* Enable both branch target retention (0x2) and branch direction retention (0x1) across sleep */
+uint32_t bp_ret = 3;
+extern void set_bp_ret(void);
+#endif
+
+#if SCHED_HYGIENE_DEBUG
+boolean_t sched_hygiene_debug_pmc = 1;
+#endif
+
+#if SCHED_HYGIENE_DEBUG
+TUNABLE_DT_WRITEABLE(sched_hygiene_mode_t, interrupt_masked_debug_mode,
+    "machine-timeouts", "interrupt-masked-debug-mode",
+    "interrupt-masked-debug-mode",
+    SCHED_HYGIENE_MODE_PANIC,
+    TUNABLE_DT_CHECK_CHOSEN);
+
+MACHINE_TIMEOUT_DEV_WRITEABLE(interrupt_masked_timeout, "interrupt-masked",
+    0xd0000, MACHINE_TIMEOUT_UNIT_TIMEBASE,  /* 35.499ms */
+    NULL);
+#if __arm64__
+#define SSHOT_INTERRUPT_MASKED_TIMEOUT 0xf9999 /* 64-bit: 42.599ms */
+#endif
+MACHINE_TIMEOUT_DEV_WRITEABLE(stackshot_interrupt_masked_timeout, "sshot-interrupt-masked",
+    SSHOT_INTERRUPT_MASKED_TIMEOUT, MACHINE_TIMEOUT_UNIT_TIMEBASE,
+    NULL);
+#undef SSHOT_INTERRUPT_MASKED_TIMEOUT
+#endif
+
+/*
+ * A 6-second timeout will give the watchdog code a chance to run
+ * before a panic is triggered by the xcall routine.
+ */
+#define XCALL_ACK_TIMEOUT_NS ((uint64_t) 6000000000)
+uint64_t xcall_ack_timeout_abstime;
+
+boot_args const_boot_args __attribute__((section("__DATA, __const")));
+boot_args      *BootArgs __attribute__((section("__DATA, __const")));
+
+TUNABLE(uint32_t, arm_diag, "diag", 0);
+#ifdef  APPLETYPHOON
+static unsigned cpus_defeatures = 0x0;
+extern void cpu_defeatures_set(unsigned int);
+#endif
+
+#if __arm64__ && __ARM_GLOBAL_SLEEP_BIT__
+extern volatile boolean_t arm64_stall_sleep;
+#endif
+
+extern boolean_t force_immediate_debug_halt;
+
+#if HAS_APPLE_PAC
+SECURITY_READ_ONLY_LATE(boolean_t) diversify_user_jop = TRUE;
+#endif
+
+SECURITY_READ_ONLY_LATE(uint64_t) gDramBase;
+SECURITY_READ_ONLY_LATE(uint64_t) gDramSize;
+
+SECURITY_READ_ONLY_LATE(bool) serial_console_enabled = false;
+#ifdef XNU_ENABLE_PROCESSOR_EXIT
+SECURITY_READ_ONLY_LATE(bool) enable_processor_exit = true;
+#else
+SECURITY_READ_ONLY_LATE(bool) enable_processor_exit = false;
+#endif
+
+/*
+ * Forward definition
+ */
+void arm_init(boot_args * args);
+
+#if __arm64__
+unsigned int page_shift_user32; /* for page_size as seen by a 32-bit task */
+
+extern void configure_misc_apple_boot_args(void);
+extern void configure_misc_apple_regs(void);
+extern void configure_timer_apple_regs(void);
+#endif /* __arm64__ */
+
+
+/*
+ * JOP rebasing
+ */
+
+#define dyldLogFunc(msg, ...)
+#include <mach/dyld_kernel_fixups.h>
+
+extern uint32_t __thread_starts_sect_start[] __asm("section$start$__TEXT$__thread_starts");
+extern uint32_t __thread_starts_sect_end[]   __asm("section$end$__TEXT$__thread_starts");
+#if defined(HAS_APPLE_PAC)
+extern void OSRuntimeSignStructors(kernel_mach_header_t * header);
+extern void OSRuntimeSignStructorsInFileset(kernel_mach_header_t * header);
+#endif /* defined(HAS_APPLE_PAC) */
+
+extern vm_offset_t vm_kernel_slide;
+extern vm_offset_t segLOWESTKC, segHIGHESTKC, segLOWESTROKC, segHIGHESTROKC;
+extern vm_offset_t segLOWESTAuxKC, segHIGHESTAuxKC, segLOWESTROAuxKC, segHIGHESTROAuxKC;
+extern vm_offset_t segLOWESTRXAuxKC, segHIGHESTRXAuxKC, segHIGHESTNLEAuxKC;
+
+static void
+arm_slide_rebase_and_sign_image(void)
+{
+	kernel_mach_header_t *k_mh, *kc_mh = NULL;
+	kernel_segment_command_t *seg;
+	uintptr_t slide;
+
+	k_mh = &_mh_execute_header;
+	if (kernel_mach_header_is_in_fileset(k_mh)) {
+		/*
+		 * The kernel is part of a MH_FILESET kernel collection, determine slide
+		 * based on first segment's mach-o vmaddr (requires first kernel load
+		 * command to be LC_SEGMENT_64 of the __TEXT segment)
+		 */
+		seg = (kernel_segment_command_t *)((uintptr_t)k_mh + sizeof(*k_mh));
+		assert(seg->cmd == LC_SEGMENT_KERNEL);
+		slide = (uintptr_t)k_mh - seg->vmaddr;
+
+		/*
+		 * The kernel collection linker guarantees that the boot collection mach
+		 * header vmaddr is the hardcoded kernel link address (as specified to
+		 * ld64 when linking the kernel).
+		 */
+		kc_mh = (kernel_mach_header_t*)(VM_KERNEL_LINK_ADDRESS + slide);
+		assert(kc_mh->filetype == MH_FILESET);
+
+		/*
+		 * rebase and sign jops
+		 * Note that we can't call any functions before this point, so
+		 * we have to hard-code the knowledge that the base of the KC
+		 * is the KC's mach-o header. This would change if any
+		 * segment's VA started *before* the text segment
+		 * (as the HIB segment does on x86).
+		 */
+		const void *collection_base_pointers[KCNumKinds] = {[0] = kc_mh, };
+		kernel_collection_slide((struct mach_header_64 *)kc_mh, collection_base_pointers);
+
+		PE_set_kc_header(KCKindPrimary, kc_mh, slide);
+
+		/*
+		 * iBoot doesn't slide load command vmaddrs in an MH_FILESET kernel
+		 * collection, so adjust them now, and determine the vmaddr range
+		 * covered by read-only segments for the CTRR rorgn.
+		 */
+		kernel_collection_adjust_mh_addrs((struct mach_header_64 *)kc_mh, slide, false,
+		    (uintptr_t *)&segLOWESTKC, (uintptr_t *)&segHIGHESTKC,
+		    (uintptr_t *)&segLOWESTROKC, (uintptr_t *)&segHIGHESTROKC,
+		    NULL, NULL, NULL);
+#if defined(HAS_APPLE_PAC)
+		OSRuntimeSignStructorsInFileset(kc_mh);
+#endif /* defined(HAS_APPLE_PAC) */
+	} else {
+		/*
+		 * Static kernelcache: iBoot slid kernel MachO vmaddrs, determine slide
+		 * using hardcoded kernel link address
+		 */
+		slide = (uintptr_t)k_mh - VM_KERNEL_LINK_ADDRESS;
+
+		/* rebase and sign jops */
+		static_kernelcache = &__thread_starts_sect_end[0] != &__thread_starts_sect_start[0];
+		if (static_kernelcache) {
+			rebase_threaded_starts( &__thread_starts_sect_start[0],
+			    &__thread_starts_sect_end[0],
+			    (uintptr_t)k_mh, (uintptr_t)k_mh - slide, slide);
+		}
+#if defined(HAS_APPLE_PAC)
+		OSRuntimeSignStructors(&_mh_execute_header);
+#endif /* defined(HAS_APPLE_PAC) */
+	}
+
+
+	/*
+	 * Initialize slide global here to avoid duplicating this logic in
+	 * arm_vm_init()
+	 */
+	vm_kernel_slide = slide;
+}
+
+void
+arm_auxkc_init(void *mh, void *base)
+{
+	/*
+	 * The kernel collection linker guarantees that the lowest vmaddr in an
+	 * AuxKC collection is 0 (but note that the mach header is higher up since
+	 * RW segments precede RO segments in the AuxKC).
+	 */
+	uintptr_t slide = (uintptr_t)base;
+	kernel_mach_header_t *akc_mh = (kernel_mach_header_t*)mh;
+
+	assert(akc_mh->filetype == MH_FILESET);
+	PE_set_kc_header_and_base(KCKindAuxiliary, akc_mh, base, slide);
+
+	/* rebase and sign jops */
+	const void *collection_base_pointers[KCNumKinds];
+	memcpy(collection_base_pointers, PE_get_kc_base_pointers(), sizeof(collection_base_pointers));
+	kernel_collection_slide((struct mach_header_64 *)akc_mh, collection_base_pointers);
+
+	kernel_collection_adjust_mh_addrs((struct mach_header_64 *)akc_mh, slide, false,
+	    (uintptr_t *)&segLOWESTAuxKC, (uintptr_t *)&segHIGHESTAuxKC, (uintptr_t *)&segLOWESTROAuxKC,
+	    (uintptr_t *)&segHIGHESTROAuxKC, (uintptr_t *)&segLOWESTRXAuxKC, (uintptr_t *)&segHIGHESTRXAuxKC,
+	    (uintptr_t *)&segHIGHESTNLEAuxKC);
+#if defined(HAS_APPLE_PAC)
+	OSRuntimeSignStructorsInFileset(akc_mh);
+#endif /* defined(HAS_APPLE_PAC) */
+}
+
+/*
+ *	Routine:	arm_setup_pre_sign
+ *	Function:	Perform HW initialization that must happen ahead of the first PAC sign
+ *			operation.
+ */
+static void
+arm_setup_pre_sign(void)
+{
+#if __arm64__
+	/* DATA TBI, if enabled, affects the number of VA bits that contain the signature */
+	arm_set_kernel_tbi();
+#endif /* __arm64 */
+}
+
+/*
+ *		Routine:		arm_init
+ *		Function:		Runs on the boot CPU, once, on entry from iBoot.
+ */
+
+/*
+ * g0245d v210: post-return C-side boot marks.
+ *
+ * v209 stops at the last band painted just before start.s returns. The bands
+ * below are painted from inside arm_init, so one can only appear if control
+ * really landed in C instead of dying somewhere after that `ret`.
+ *
+ * Every mark here sits before arm_vm_init(). Until it runs, TTBR0 still holds
+ * the bootstrap V=P table whose 0x83400000 window v209 added, so a store by
+ * physical address stays valid. arm_vm_init installs the kernel pmap, after
+ * which the same store is undefined -- hence nothing is painted past it.
+ *
+ * ARM_TTE_BOOT_BLOCK maps that window write-back cacheable, so the band has to
+ * be cleaned to the point of coherency; the panel reads DRAM, and a dirty line
+ * would leave the band invisible.
+ *
+ * Byte order is (G, R, B) and the panel shows raw row R at 1919 - R, exactly
+ * like FB_MARK207 in start.s.
+ */
+#define G0245D_FB_BAND_ROWS     8
+#define G0245D_FB_BAND_WIDTH    1080
+
+extern boolean_t g0245d_kva_live;
+extern vm_offset_t g0245d_fb_kva(vm_offset_t pa);
+
+/* g0245d v228: set once the text console owns rows 0..G0245D_CON_TOP. */
+unsigned int g0245d_con_owns_text;
+
+static void __attribute__((noinline))
+g0245d_fb_band(
+	boot_args       *args,
+	unsigned int    row,
+	unsigned char   g,
+	unsigned char   r,
+	unsigned char   b)
+{
+	uintptr_t       fb = (uintptr_t)args->Video.v_baseAddr;
+	unsigned long   rowbytes = args->Video.v_rowBytes;
+	uintptr_t       start;
+	uintptr_t       end;
+	uintptr_t       p;
+	unsigned int    y;
+	unsigned int    x;
+
+	if (fb == 0 || rowbytes == 0) {
+		return;
+	}
+
+	/* g0245d v228: the console owns rows 0..G0245D_CON_TOP.  A band
+	 * drawn there after the console is up would erase up to eight rows
+	 * of text that is now the better evidence.  The ladder survives
+	 * below G0245D_CON_TOP and in every pre-console phase.
+	 */
+	if (g0245d_con_owns_text && row < 1140) {
+		return;
+	}
+
+	/* g0245d v221: past the TTBR switch the raw physical value is no longer a
+	 * valid VA; translate it through the physmap instead of faulting. */
+	if (g0245d_kva_live) {
+		fb = (uintptr_t)g0245d_fb_kva((vm_offset_t)fb);
+		if (fb == 0) {
+			return;
+		}
+	}
+
+	start = fb + (uintptr_t)row * (uintptr_t)rowbytes;
+	end = start + (uintptr_t)G0245D_FB_BAND_ROWS * (uintptr_t)rowbytes;
+
+	for (y = 0; y < G0245D_FB_BAND_ROWS; y++) {
+		p = start + (uintptr_t)y * (uintptr_t)rowbytes;
+		for (x = 0; x < G0245D_FB_BAND_WIDTH; x++) {
+			*(volatile unsigned char *)(p + 0) = g;
+			*(volatile unsigned char *)(p + 1) = r;
+			*(volatile unsigned char *)(p + 2) = b;
+			p += 3;
+		}
+	}
+
+	__asm__ volatile ("dsb sy" ::: "memory");
+	for (p = start; p < end; p += 64) {
+		__asm__ volatile ("dc civac, %0" :: "r"(p) : "memory");
+	}
+	__asm__ volatile ("dsb sy" ::: "memory");
+}
+
+/*
+ * g0245d v215: wipe the whole framebuffer before painting this boot's marks.
+ *
+ * The DarwinBoot menu, the Apple logo, the version banner and the boot
+ * progress bar all occupy the same rows as our checkpoints, and once the
+ * camera has smeared them they are indistinguishable from a dim band. Clear
+ * first, and every colour left on the panel then comes from a
+ * g0245d_fb_band() call made by this boot -- the photo becomes a plain
+ * ordered ladder of lines on black.
+ *
+ * start.s only identity-maps the first 8 MiB above the framebuffer in the
+ * bootstrap V=P table (four 2 MiB blocks at 0x83400000), so the wipe is
+ * clamped to that window instead of trusting v_height.
+ */
+#define G0245D_FB_WINDOW_BYTES	(8ULL * 1024ULL * 1024ULL)
+#define G0245D_FB_WIPE_MAX_ROWS	1920ULL	/* panel is exactly 1920 lines */
+
+static void __attribute__((noinline))
+g0245d_fb_wipe(
+	boot_args       *args)
+{
+	uintptr_t       fb = (uintptr_t)args->Video.v_baseAddr;
+	unsigned long   rowbytes = args->Video.v_rowBytes;
+	unsigned long   rows;
+	unsigned long   y;
+	uintptr_t       p;
+	uintptr_t       e;
+
+	if (fb == 0 || rowbytes == 0) {
+		return;
+	}
+	if ((uint64_t)rowbytes > G0245D_FB_WINDOW_BYTES) {
+		return;
+	}
+
+	rows = (unsigned long)(G0245D_FB_WINDOW_BYTES / (uint64_t)rowbytes);
+	if (rows > G0245D_FB_WIPE_MAX_ROWS) {
+		rows = (unsigned long)G0245D_FB_WIPE_MAX_ROWS;
+	}
+
+	for (y = 0; y < rows; y++) {
+		p = fb + (uintptr_t)y * (uintptr_t)rowbytes;
+		e = p + (uintptr_t)rowbytes;
+		if (((p | (uintptr_t)rowbytes) & 7) == 0) {
+			for (; p < e; p += 8) {
+				*(volatile uint64_t *)p = 0;
+			}
+		} else {
+			for (; p < e; p++) {
+				*(volatile unsigned char *)p = 0;
+			}
+		}
+	}
+
+	__asm__ volatile ("dsb sy" ::: "memory");
+	p = fb;
+	e = fb + (uintptr_t)rows * (uintptr_t)rowbytes;
+	for (; p < e; p += 64) {
+		__asm__ volatile ("dc civac, %0" :: "r"(p) : "memory");
+	}
+	__asm__ volatile ("dsb sy" ::: "memory");
+}
+
+/* ===== g0245d v226 console BEGIN ===== */
+/*
+ * Text console on the boot framebuffer.
+ *
+ * serial_init() returns 0 on this board before registering any driver, and
+ * PE_init_printf() is never reached, so up to now the kernel has had no way
+ * to say anything. We therefore draw with iso_font directly into the frame
+ * buffer that firmware handed over in args->Video.
+ *
+ * The console owns framebuffer rows 0..G0245D_CON_TOP; the colour-band
+ * ladder keeps the rows above 1140. Text grows upward from row 0 (the row
+ * that appears at the bottom of the panel), so the newest line is the
+ * lowest one.
+ */
+extern unsigned char iso_font[256 * 16];
+#include <stdarg.h>
+
+#define G0245D_CON_SCALE   2
+#define G0245D_CON_CW      (8 * G0245D_CON_SCALE)
+#define G0245D_CON_CH      (16 * G0245D_CON_SCALE)
+#define G0245D_CON_TOP     1140
+
+/* g0245d v231: the scan-out window is rotated by this many pixels
+ * inside each framebuffer row.  The v230 photo showed a run written
+ * at console column 0 landing at screen x 780 of 1080, wrapping at
+ * the right edge back to the left edge, so the rotation is
+ * 1080 - 780 = 300 px.  Every mirrored x has to be moved by it.
+ */
+#define G0245D_CON_XOFF    300
+
+static volatile unsigned char *g0245d_con_base;
+static unsigned long g0245d_con_stride;
+static unsigned int  g0245d_con_bpp;
+static unsigned int  g0245d_con_cols;
+static unsigned int  g0245d_con_rows;
+static unsigned int  g0245d_con_nscroll;  /* g0245d v230: rows - 1 */
+static unsigned int  g0245d_con_col;
+static unsigned int  g0245d_con_row;
+static unsigned int  g0245d_con_ready;
+static unsigned int  g0245d_con_seq;
+static unsigned int  g0245d_con_w;      /* g0245d v227: panel width  */
+static unsigned int  g0245d_con_h;      /* g0245d v227: panel height */
+/* g0245d v372: rows painted since the last cache flush.  dlo > dhi
+ * means nothing is dirty.
+ */
+static unsigned int  g0245d_con_dlo = 0xFFFFFFFFu;
+static unsigned int  g0245d_con_dhi = 0;
+
+static void
+g0245d_con_px(unsigned int x, unsigned int y, unsigned int on)
+{
+	int fx;
+	volatile unsigned char *p;
+	unsigned char v;
+	/* g0245d v227: the panel scans the frame buffer rotated by 180
+	 * degrees (fb row 0 lands at the bottom of the panel and x grows to
+	 * the left), so every pixel must be written mirrored on both axes or
+	 * the text comes out upside down.
+	 */
+	/* g0245d v231: mirror for the 180-degree scan, then rotate by
+	 * G0245D_CON_XOFF so that console column 0 really lands on the
+	 * panel's left edge and the line stops wrapping mid-word.
+	 */
+	fx = (int)(g0245d_con_w - 1 - x) - G0245D_CON_XOFF;
+	if (fx < 0) {
+		fx += (int)g0245d_con_w;
+	}
+	p = g0245d_con_base
+	    + (unsigned long)(g0245d_con_h - 1 - y) * g0245d_con_stride
+	    + (unsigned long)fx * g0245d_con_bpp;
+	v = on ? 0xFF : 0x00;
+	{ unsigned int rr = y / G0245D_CON_CH;
+	  if (rr < g0245d_con_dlo) {
+		  g0245d_con_dlo = rr;
+	  }
+	  if (rr > g0245d_con_dhi) {
+		  g0245d_con_dhi = rr;
+	  } }
+
+	p[0] = v;
+	p[1] = v;
+	p[2] = v;
+	if (g0245d_con_bpp > 3) {
+		p[3] = 0xFF;
+	}
+}
+
+static void
+g0245d_con_fill_row(unsigned int row)
+{
+	unsigned int x, y;
+
+	for (y = 0; y < G0245D_CON_CH; y++) {
+		for (x = 0; x < g0245d_con_cols * G0245D_CON_CW; x++) {
+			g0245d_con_px(x, row * G0245D_CON_CH + y, 0);
+		}
+	}
+}
+
+static void
+g0245d_con_sync(void)
+{
+	unsigned long p, start, end, limit;
+
+	if (!g0245d_con_ready) {
+		return;
+	}
+	/* g0245d v372: v230 cleaned+invalidated the whole text area on every
+	 * single line (~15k maintenance ops + a full DSB per line).  That is
+	 * the same class of op that hangs intermittently on msm8996 (v365
+	 * disabled `tlbi vmalle1` for exactly this reason), and it made the
+	 * freeze point wander with every added probe.  Flush only the rows
+	 * painted since the last sync, and clean instead of invalidate: the
+	 * display scans DRAM, so invalidation buys nothing and can discard
+	 * dirty lines.
+	 */
+	if (g0245d_con_dlo > g0245d_con_dhi) {
+		return;
+	}
+	limit = (unsigned long)g0245d_con_base
+	    + (unsigned long)g0245d_con_rows * G0245D_CON_CH * g0245d_con_stride;
+	start = (unsigned long)g0245d_con_base
+	    + (unsigned long)g0245d_con_dlo * G0245D_CON_CH * g0245d_con_stride;
+	end = (unsigned long)g0245d_con_base
+	    + ((unsigned long)g0245d_con_dhi + 1) * G0245D_CON_CH * g0245d_con_stride;
+	if (end > limit) {
+		end = limit;
+	}
+	for (p = start; p < end; p += 64) {
+		__asm__ volatile ("dc cvac, %0" :: "r"(p) : "memory");
+	}
+	g0245d_con_dlo = 0xFFFFFFFFu;
+	g0245d_con_dhi = 0;
+	__asm__ volatile ("dsb sy" ::: "memory");
+}
+
+/* args->Video is filled in by the firmware; no ADT interpretation involved. */
+static void
+g0245d_con_init(boot_args *args)
+{
+	unsigned long base = args->Video.v_baseAddr;
+	unsigned long stride = args->Video.v_rowBytes;
+	unsigned long width = args->Video.v_width;
+	unsigned long height = args->Video.v_height;
+	unsigned int r;
+
+	g0245d_con_ready = 0;
+	if (base == 0 || stride == 0 || width == 0 || height == 0) {
+		return;
+	}
+	if (width > 4096 || stride > 16384 || height > 4096) {
+		return;
+	}
+	g0245d_con_base = (volatile unsigned char *)base;
+	g0245d_con_stride = stride;
+	g0245d_con_w = (unsigned int)width;
+	g0245d_con_h = (unsigned int)height;
+	g0245d_con_bpp = (stride >= width * 4) ? 4 : 3;
+	g0245d_con_cols = (unsigned int)(width / G0245D_CON_CW);
+	g0245d_con_rows = G0245D_CON_TOP / G0245D_CON_CH;
+	/* g0245d v230: keep the last row out of the scroll ring so it can
+	 * hold a status line that never scrolls away. */
+	/* g0245d v231: row rows-2 is the column ruler and row rows-1 the
+	 * status line; neither is in the ring, so both stay put. */
+	/* g0245d v233: row rows-3 is the probe line -- one live label that
+	 * the device-tree walk overwrites per node, so it survives every
+	 * ring wrap and always names the last node converted. */
+	/* g0245d v254: rows-4 is the heartbeat line and it used to be the last
+	 * ring row, so each new trace was written and then immediately erased by
+	 * the heartbeat.  Keep the ring at 0..rows-5; the four rows below it are
+	 *   rows-1 status, rows-2 ruler, rows-3 probe, rows-4 heartbeat.
+	 * g0245d v474 (DASH-v3): shrink the scroll ring to rows 0..nscroll-1 so
+	 * the bottom 18 rows are a FIXED dashboard, mirroring the OPPO R11 panel
+	 * (console in the middle, structured status pinned at the bottom).
+	 * v471 pins N-1..N-9 (rows-1..rows-9) and DASH-v2 N-10..N-18
+	 * (rows-10..rows-18); both must sit ABOVE the ring, so the ring ends at
+	 * rows-19.  Previously nscroll=rows-4 let every trace overwrite the
+	 * DASH rows, leaving them faint/broken in photos.
+	 */
+	g0245d_con_nscroll = (g0245d_con_rows > 19) ?
+	    g0245d_con_rows - 18 : g0245d_con_rows;
+	g0245d_con_col = 0;
+	g0245d_con_row = 0;
+	if (g0245d_con_cols == 0 || g0245d_con_rows == 0) {
+		return;
+	}
+	g0245d_con_ready = 1;
+	g0245d_con_owns_text = 1;
+	for (r = 0; r < g0245d_con_rows; r++) {
+		g0245d_con_fill_row(r);
+	}
+	{ extern void g0245d_status(const char *);
+	  g0245d_status("v372 dirtyflush"); }
+}
+
+void
+g0245d_con_putc(char c)
+{
+	const unsigned char *glyph;
+	unsigned int gx, gy, sx, sy, x0, y0;
+
+	if (!g0245d_con_ready) {
+		return;
+	}
+	if (c == '\r') {
+		g0245d_con_col = 0;
+		return;
+	}
+	if (c == '\n' || g0245d_con_col >= g0245d_con_cols) {
+		unsigned int wrap_row;
+		g0245d_con_col = 0;
+		g0245d_con_row = (g0245d_con_row + 1) % g0245d_con_nscroll;
+		/* g0245d v233: the ring is shown linearly, so once the cursor
+		 * wraps the panel holds newest text on top and stale text
+		 * below, which reads as scrambled output.  Blank the whole
+		 * ring on wrap instead: the panel then always reads
+		 * newest-at-top with nothing old mixed in.
+		 */
+		if (g0245d_con_row == 0) {
+			for (wrap_row = 1; wrap_row < g0245d_con_nscroll;
+			    wrap_row++) {
+				g0245d_con_fill_row(wrap_row);
+			}
+		}
+		g0245d_con_fill_row(g0245d_con_row);
+		if (c == '\n') {
+			/* g0245d v227: flush every completed line.  In v226 only
+			 * every 8th printf was flushed, so a hang could leave up
+			 * to three finished lines sitting in the cache and the
+			 * last visible checkpoint was up to three steps stale.
+			 */
+			g0245d_con_sync();
+			return;
+		}
+	}
+	glyph = iso_font + ((unsigned char)c) * 16;
+	x0 = g0245d_con_col * G0245D_CON_CW;
+	y0 = g0245d_con_row * G0245D_CON_CH;
+	for (gy = 0; gy < 16; gy++) {
+		for (gx = 0; gx < 8; gx++) {
+			if ((glyph[gy] & (1u << gx)) == 0) {
+				continue;
+			}
+			for (sy = 0; sy < G0245D_CON_SCALE; sy++) {
+				for (sx = 0; sx < G0245D_CON_SCALE; sx++) {
+					g0245d_con_px(x0 + gx * G0245D_CON_SCALE + sx,
+					    y0 + gy * G0245D_CON_SCALE + sy, 1);
+				}
+			}
+		}
+	}
+	g0245d_con_col++;
+}
+
+static void
+g0245d_con_puts(const char *s)
+{
+	while (*s) {
+		g0245d_con_putc(*s++);
+	}
+}
+
+
+/* g0245d v230: one fixed line at the bottom of the text area.  Ordinary
+ * traces scroll through rows 0..rows-2; this row is never part of the ring,
+ * so the last phase to call it stays on screen no matter how much output
+ * follows.  Pass a short label; it is clipped to the panel width.
+ */
+static const char *g0245d_last_label;   /* g0245d v466: fwd decl */
+static unsigned int g0245d_trace_seq;   /* g0245d v467: fwd decl */
+static unsigned long g0245d_hb_count;   /* g0245d v467: fwd decl */
+
+/* v473: v471 lineage references ud_d4..d7 but this machine's NativeUfs8996
+ * component only exports d0..d3 (the Windows-side driver change was never
+ * committed to the v471 patch).  Weak zero defaults keep the link honest:
+ * the DASH row shows 0 for words the local driver never fills. */
+volatile unsigned int ufs8996_ud_d4 __attribute__((weak)) = 0;
+volatile unsigned int ufs8996_ud_d5 __attribute__((weak)) = 0;
+volatile unsigned int ufs8996_ud_d6 __attribute__((weak)) = 0;
+volatile unsigned int ufs8996_ud_d7 __attribute__((weak)) = 0;
+
+void g0245d_status(const char *label)
+{
+	/* g0245d v466 status label: status markers are the densest
+	 * diagnostics (pmap_switch internals: v371 p1/i0/i1/i2, v364 s1a,
+	 * v374 c0..c7).  Publish them to the dying-snapshot channel even
+	 * when the console is wedged, so the next boot's v432 row names
+	 * the exact last status before death instead of the sparser
+	 * trace label (v356 pre). */
+	if (label != 0) {
+		g0245d_last_label = label;
+	}
+	unsigned int    row = g0245d_con_row;
+	unsigned int    col = g0245d_con_col;
+	unsigned int    i;
+
+	if (!g0245d_con_ready || g0245d_con_rows < 2 || label == 0) {
+		return;
+	}
+	g0245d_con_row = g0245d_con_rows - 1;
+	g0245d_con_col = 0;
+	g0245d_con_fill_row(g0245d_con_row);
+	g0245d_con_putc('>');
+	for (i = 1; i + 1 < g0245d_con_cols && label[i - 1]; i++) {
+		g0245d_con_putc(label[i - 1]);
+	}
+	g0245d_con_row = row;
+	g0245d_con_col = col;
+	g0245d_con_sync();
+}
+
+
+/* g0245d v231: one permanent row of unique characters -- 'A'..'Z',
+ * 'a'..'z', '0'..'9', then "!@#$%^&".  Any character read off a photo then
+ * names its own console column, so the x-rotation above can be calibrated
+ * from a single picture instead of guessed twice.
+ */
+static void
+g0245d_con_ruler(void)
+{
+	static const char ruler[] =
+	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&";
+	unsigned int    row;
+	unsigned int    i;
+
+	if (!g0245d_con_ready || g0245d_con_rows < 3) {
+		return;
+	}
+	row = g0245d_con_rows - 2;
+	g0245d_con_fill_row(row);
+	for (i = 0; i < g0245d_con_cols && ruler[i] != '\0'; i++) {
+		g0245d_con_row = row;
+		g0245d_con_col = i;
+		g0245d_con_putc(ruler[i]);
+	}
+	g0245d_con_row = 0;
+	g0245d_con_col = 0;
+	g0245d_con_sync();
+}
+
+static void
+g0245d_con_putu(unsigned long v, unsigned int base, unsigned int pad)
+{
+	char tmp[24];
+	unsigned int n = 0;
+
+	do {
+		unsigned int d = (unsigned int)(v % base);
+		tmp[n++] = (char)(d < 10 ? '0' + d : 'a' + d - 10);
+		v /= base;
+	} while (v && n < sizeof(tmp));
+	while (n < pad) {
+		tmp[n++] = '0';
+	}
+	while (n) {
+		g0245d_con_putc(tmp[--n]);
+	}
+}
+
+/* Tiny formatter: %s %c %d %u %x %p %% only. No locale, no locks. */
+void
+g0245d_con_printf(const char *fmt, ...)
+{
+	va_list ap;
+	const char *s;
+
+	if (!g0245d_con_ready) {
+		if (g0245d_con_base == 0) {
+			return;
+		}
+		/* g0245d v237: take the console back instead of going silent. */
+		g0245d_con_ready = 1;
+		g0245d_con_owns_text = 1;
+	}
+	if (!g0245d_con_ready) {
+		return;
+	}
+	va_start(ap, fmt);
+	while (*fmt) {
+		if (*fmt != '%') {
+			g0245d_con_putc(*fmt++);
+			continue;
+		}
+		fmt++;
+		switch (*fmt) {
+		case 's':
+			s = va_arg(ap, const char *);
+			g0245d_con_puts(s ? s : "(null)");
+			break;
+		case 'c':
+			g0245d_con_putc((char)va_arg(ap, int));
+			break;
+		case 'd':
+			g0245d_con_putu((unsigned long)va_arg(ap, int), 10, 0);
+			break;
+		case 'u':
+			g0245d_con_putu(va_arg(ap, unsigned int), 10, 0);
+			break;
+		case 'x':
+			g0245d_con_putu(va_arg(ap, unsigned int), 16, 0);
+			break;
+		case 'p':
+			g0245d_con_puts("0x");
+			g0245d_con_putu((unsigned long)va_arg(ap, void *), 16, 0);
+			break;
+		case '%':
+			g0245d_con_putc('%');
+			break;
+		case '\0':
+			fmt--;
+			break;
+		default:
+			g0245d_con_putc('%');
+			g0245d_con_putc(*fmt);
+			break;
+		}
+		fmt++;
+	}
+	va_end(ap);
+	if (g0245d_con_seq++ % 8 == 7) {
+		g0245d_con_sync();
+	}
+}
+
+/*
+ * A checkpoint: one text line, then the same colour band as before so the
+ * old ladder keeps working as a fallback if the font path ever misbehaves.
+ */
+static void
+g0245d_mark(boot_args *args, unsigned int row, unsigned char g, unsigned char r,
+    unsigned char b, const char *label)
+{
+	g0245d_con_printf("%u row=%u %s\n", g0245d_con_seq, row, label);
+	g0245d_fb_band(args, row, g, r, b);
+	g0245d_con_sync();
+}
+/* g0245d v229: same idea as g0245d_mark(), without the band.  Reachable
+ * from any subsystem that repeats the two extern declarations above, and
+ * safe to call before the console exists (g0245d_con_printf swallows it).
+ */
+/* g0245d v233 con probe: one pinned line directly above the ruler.
+ * The device-tree walk calls this once per node, so the panel names
+ * the node that was being converted when the machine stopped -- even
+ * after the ring has wrapped a dozen times.  Cheap enough to call
+ * per node: one row fill, at most cols-6 glyphs, one cache clean.
+ */
+static unsigned int g0245d_probe_seq;
+
+void
+g0245d_probe(const char *label)
+{
+	unsigned int   row;
+	unsigned int   col;
+	unsigned int   i;
+
+	if (!g0245d_con_ready || g0245d_con_rows < 4 || label == 0) {
+		return;
+	}
+	row = g0245d_con_row;
+	col = g0245d_con_col;
+	g0245d_con_row = g0245d_con_rows - 3;
+	g0245d_con_col = 0;
+	g0245d_con_fill_row(g0245d_con_row);
+	g0245d_con_putu((unsigned long)++g0245d_probe_seq, 10, 0);
+	g0245d_con_putc(' ');
+	for (i = 0; label[i] != '\0' && i + 5 < g0245d_con_cols; i++) {
+		g0245d_con_putc(label[i]);
+	}
+	g0245d_con_row = row;
+	g0245d_con_col = col;
+	g0245d_con_sync();
+}
+/* g0245d v406: second pinned line, one row above the v233 probe row.
+ * The v405b init diagnostics (set/fl/n/pmb/idn) printed through
+ * g0245d_probe were overwritten by the row-A probe three lines later
+ * -- both calls pin to con_rows - 3.  This variant pins one row
+ * higher so both rows survive the 3 s refresh cycle.
+ */
+void
+g0245d_probe2(const char *label)
+{
+	unsigned int   row;
+	unsigned int   col;
+	unsigned int   i;
+
+	static const char volatile v406_tag[] = "v406 probe2 pinned row";
+	if (v406_tag[0] == 0) {
+		return;
+	}
+	if (!g0245d_con_ready || g0245d_con_rows < 5 || label == 0) {
+		return;
+	}
+	row = g0245d_con_row;
+	col = g0245d_con_col;
+	g0245d_con_row = g0245d_con_rows - 4;
+	g0245d_con_col = 0;
+	g0245d_con_fill_row(g0245d_con_row);
+	g0245d_con_putu((unsigned long)++g0245d_probe_seq, 10, 0);
+	g0245d_con_putc(' ');
+	for (i = 0; label[i] != '\0' && i + 5 < g0245d_con_cols; i++) {
+		g0245d_con_putc(label[i]);
+	}
+	g0245d_con_row = row;
+	g0245d_con_col = col;
+	g0245d_con_sync();
+}
+
+/* g0245d v236: the trace sequence, so the pinned row can say at which
+ * point in the log it was drawn -- that is what separates "console frozen"
+ * from "screen left over from an earlier boot".
+ */
+static unsigned int g0245d_trace_seq;
+
+/* g0245d v234: the same pinned row, for a raw address.  Printed as
+ * <index> 0x<16 hex digits> so a photo of the panel can be matched
+ * against the kernel's __mod_init_func table without symbols.
+ */
+void
+g0245d_probe_pc(uintptr_t pc, unsigned int idx)
+{
+	unsigned int   row;
+	unsigned int   col;
+	unsigned int   i;
+	unsigned int   d;
+
+	if (!g0245d_con_ready || g0245d_con_rows < 4) {
+		return;
+	}
+	row = g0245d_con_row;
+	col = g0245d_con_col;
+	g0245d_con_row = g0245d_con_rows - 3;
+	g0245d_con_col = 0;
+	g0245d_con_fill_row(g0245d_con_row);
+	g0245d_con_putu((unsigned long)idx, 10, 0);
+	g0245d_con_putc('/');
+	g0245d_con_putu(98, 10, 0);
+	g0245d_con_putc(' ');
+	g0245d_con_putc('s');
+	/* g0245d v236: the log line number this probe belongs to. */
+	g0245d_con_putu((unsigned long)g0245d_trace_seq, 10, 0);
+	g0245d_con_putc(' ');
+	g0245d_con_putu((unsigned long)(pc >> 48), 16, 0);
+	for (i = 0; i < 12; i++) {
+		d = (unsigned int)((pc >> (44 - 4 * i)) & 0xf);
+		g0245d_con_putc((char)(d < 10 ? '0' + d : 'a' + d - 10));
+	}
+	g0245d_con_row = row;
+	g0245d_con_col = col;
+	g0245d_con_sync();
+}
+
+/* g0245d v237: a second pinned row, for "which class is postModLoad on".
+ * The constructor probe owns rows-3; this one owns rows-4, so a single photo
+ * shows both at once.  It writes straight to the panel like probe_pc(), i.e.
+ * it does not depend on the ring or on the %u path of con_printf().
+ */
+void
+g0245d_probe_u(const char *tag, unsigned int value)
+{
+	unsigned int row;
+	unsigned int col;
+
+	if (!g0245d_con_ready || g0245d_con_rows < 5) {
+		return;
+	}
+	row = g0245d_con_row;
+	col = g0245d_con_col;
+	g0245d_con_row = g0245d_con_rows - 4;
+	g0245d_con_col = 0;
+	g0245d_con_fill_row(g0245d_con_row);
+	if (tag) {
+		g0245d_con_puts(tag);
+		g0245d_con_putc(' ');
+	}
+	g0245d_con_putu((unsigned long)value, 10, 0);
+	g0245d_con_row = row;
+	g0245d_con_col = col;
+	g0245d_con_sync();
+}
+
+/* g0245d v238: the same pinned row, for "which class, how deep".
+ * stage: 0 = loop top, 1 = after the duplicate lookup, 2 = inside the
+ * superclass walk, 3 = walk finished, 4 = the link is not a kernel pointer.
+ * The name is copied byte by byte with a fixed limit: className is still a
+ * plain C string at this point, and a bring-up image is no place to trust
+ * strlen() on whatever the link field happens to point at.
+ */
+/* g0245d v242: <index> <low 32 bits of a function pointer> on the pinned
+ * row.  The ring line that names a startup routine is 38 characters and is
+ * exactly the line that turns to fuzz when the machine dies mid-flush; the
+ * pinned row is redrawn whole every time and has stayed legible in every
+ * photo so far.
+ */
+void
+g0245d_probe_fn(unsigned int idx, unsigned long long fn)
+{
+	unsigned int row;
+	unsigned int col;
+	unsigned int i;
+	unsigned int d;
+
+	if (!g0245d_con_ready || g0245d_con_rows < 5) {
+		return;
+	}
+	row = g0245d_con_row;
+	col = g0245d_con_col;
+	g0245d_con_row = g0245d_con_rows - 4;
+	g0245d_con_col = 0;
+	g0245d_con_fill_row(g0245d_con_row);
+	g0245d_con_puts("su ");
+	g0245d_con_putu((unsigned long)idx, 10, 0);
+	g0245d_con_putc(' ');
+	for (i = 0; i < 8; i++) {
+		d = (unsigned int)((fn >> (28 - 4 * (int)i)) & 0xf);
+		g0245d_con_putc((char)(d < 10 ? '0' + d : 'a' + d - 10));
+	}
+	g0245d_con_row = row;
+	g0245d_con_col = col;
+	g0245d_con_sync();
+}
+
+void
+g0245d_probe_cls(unsigned int idx, unsigned int total, unsigned int stage,
+    unsigned int depth, uintptr_t ptr, const char *name)
+{
+	static const char stage_char[5] = { 'a', 'b', 'w', 'c', '!' };
+	unsigned int      row;
+	unsigned int      col;
+	unsigned int      i;
+	unsigned int      d;
+
+	if (!g0245d_con_ready || g0245d_con_rows < 5) {
+		return;
+	}
+	row = g0245d_con_row;
+	col = g0245d_con_col;
+	g0245d_con_row = g0245d_con_rows - 4;
+	g0245d_con_col = 0;
+	g0245d_con_fill_row(g0245d_con_row);
+	g0245d_con_putu((unsigned long)idx, 10, 0);
+	g0245d_con_putc('/');
+	g0245d_con_putu((unsigned long)total, 10, 0);
+	g0245d_con_putc(' ');
+	g0245d_con_putc(stage_char[stage < 5 ? stage : 4]);
+	g0245d_con_putu((unsigned long)depth, 10, 0);
+	g0245d_con_putc(' ');
+	/* g0245d v239: low 32 bits of the pointer, 8 hex digits.  Every meta
+	 * class object in this kernel sits at 0xfffffff007xxxxxx, so the low
+	 * half is enough to name one, and 8 digits keep the row readable.
+	 */
+	for (i = 0; i < 8; i++) {
+		d = (unsigned int)((ptr >> (28 - 4 * (int)i)) & 0xf);
+		g0245d_con_putc((char)(d < 10 ? '0' + d : 'a' + d - 10));
+	}
+	g0245d_con_putc(' ');
+	for (i = 0; i < 18 && name != 0 && name[i] != '\0'; i++) {
+		g0245d_con_putc(name[i]);
+	}
+	g0245d_con_row = row;
+	g0245d_con_col = col;
+	g0245d_con_sync();
+}
+
+/* g0245d v252/v253: heartbeat on the pinned row.  Redrawn on every trace,
+ * so its number keeps climbing even while a photo catches the ring between
+ * two lines.  Row/col must be saved and restored: g0245d_con_printf() has
+ * already advanced the cursor and resetting it to 0 scrambles the ring.
+ */
+/* g0245d v407: persistent UFS query verdict, folded into the heartbeat.
+ * bsd_init calls g0245d_set_u405() once after the query; g0245d_hb()
+ * redraws it on every trace so the exec panic probes cannot bury it.
+ */
+static char     g0245d_u405_summary[64];
+static volatile unsigned int g0245d_u405_ready;
+
+void
+g0245d_set_u405(const char *main_row, const char *b_row)
+{
+	unsigned int i, n = 0;
+	static const char volatile v407_tag[] = "v407 u405 on hb";
+
+	if (v407_tag[0] == 0) {
+		return;
+	}
+	if (main_row == 0 || b_row == 0) {
+		return;
+	}
+	g0245d_u405_summary[0] = '|'; n = 1;
+	g0245d_u405_summary[n++] = 'U';
+	g0245d_u405_summary[n++] = ' ';
+	/* main row: "v405 o=0 t=ff r=00 d=00 ... pm=11 s=9 i=01"
+	 * grab r= (16..17), d= (21..22), pm= (44..45). */
+	g0245d_u405_summary[n++] = 'r'; g0245d_u405_summary[n++] = '=';
+	g0245d_u405_summary[n++] = main_row[16];
+	g0245d_u405_summary[n++] = main_row[17];
+	g0245d_u405_summary[n++] = ' ';
+	g0245d_u405_summary[n++] = 'd'; g0245d_u405_summary[n++] = '=';
+	g0245d_u405_summary[n++] = main_row[21];
+	g0245d_u405_summary[n++] = main_row[22];
+	g0245d_u405_summary[n++] = ' ';
+	g0245d_u405_summary[n++] = 'p'; g0245d_u405_summary[n++] = 'm';
+	g0245d_u405_summary[n++] = '=';
+	g0245d_u405_summary[n++] = main_row[44];
+	g0245d_u405_summary[n++] = main_row[45];
+	/* g0245d v431: set= dropped as well (v423 dropped fl=/n=).  Its
+	 * diagnostic value is spent and the trailing v430 M= field needs
+	 * the width; the full v405b row is still printed elsewhere. */
+	static const char volatile v431_tag[] = "v431 hb set drop";
+	(void)v431_tag[0];
+	/* g0245d v410: append GEOMETRY LUN/block-size exponents so they
+	 * ride the always-redrawn heartbeat summary. */
+	{
+		extern volatile unsigned int ufs8996_geom;
+		extern volatile unsigned int ufs8996_gpt_done;
+		extern volatile unsigned int ufs8996_gpt_ocs;
+		extern volatile unsigned int ufs8996_gpt_resp;
+		extern volatile unsigned int ufs8996_gpt_off;
+		extern volatile unsigned int ufs8996_gpt_status;
+		extern volatile unsigned int ufs8996_gpt_sense;
+		extern volatile unsigned int ufs8996_gpt_att;
+		extern volatile unsigned int ufs8996_pe_num;
+		extern volatile unsigned int ufs8996_pe_nm;
+		extern volatile unsigned int ufs8996_ud_lba;
+		extern volatile unsigned int ufs8996_ud_sig;
+		extern volatile unsigned int ufs8996_ud_d0;
+		extern volatile unsigned int ufs8996_ud_d1;
+		extern volatile unsigned int ufs8996_ud_d2;
+		extern volatile unsigned int ufs8996_ud_d3;
+		extern volatile unsigned int ufs8996_ud_d4;
+		extern volatile unsigned int ufs8996_ud_d5;
+		extern volatile unsigned int ufs8996_ud_d6;
+		extern volatile unsigned int ufs8996_ud_d7;
+		extern volatile unsigned int ufs8996_pe_flag;
+		extern volatile unsigned int ufs8996_gpt_wait;
+		static const char hx410[] = "0123456789abcdef";
+		g0245d_u405_summary[n++] = ' ';
+		if (ufs8996_gpt_done) {
+			/* v412: P=<ocs><resp><off_hi><off_lo>.  P=0000 = GPT at LBA0. */
+			unsigned int o = ufs8996_gpt_ocs;
+			unsigned int r = ufs8996_gpt_resp;
+			unsigned int p = ufs8996_gpt_off;
+			unsigned int st = ufs8996_gpt_status;
+			static const char volatile v419_tag[] = "v419 status in P";
+			(void)v419_tag[0];
+			g0245d_u405_summary[n++] = 'P';
+			g0245d_u405_summary[n++] = '=';
+			g0245d_u405_summary[n++] = hx410[(o >> 0) & 0xf];
+			g0245d_u405_summary[n++] = hx410[(r >> 0) & 0xf];
+			/* v419: P[2]=SCSI status low nibble (was off_hi), P[3]=off_lo.
+			 * status 0=GOOD, 2=CHECK CONDITION.  LBA0 GPT offset is 0x00xx
+			 * so off_lo=0 found / f not-found. */
+			g0245d_u405_summary[n++] = hx410[(st >> 0) & 0xf];
+			g0245d_u405_summary[n++] = hx410[p & 0xf];
+			/* g0245d v425: W=<wait> on GOOD (sense is moot); keep the
+			 * v416 S=<sense_key><ASC_hi><ASC_lo> only on CHECK CONDITION.
+			 * W bit8 set => the READ(10) poll loop expired without
+			 * TRANSFER_COMP (fake GOOD from a zeroed buffer); otherwise
+			 * W = polls>>12 until completion (0..f4). */
+			if ((st & 0xff) == 2u) {
+				static const char volatile v416_tag[] = "v416 compact sense";
+				unsigned int se = ufs8996_gpt_sense;
+				(void)v416_tag[0];
+				g0245d_u405_summary[n++] = ' ';
+				g0245d_u405_summary[n++] = 'S';
+				g0245d_u405_summary[n++] = '=';
+				g0245d_u405_summary[n++] = hx410[(se >> 16) & 0xf];
+				g0245d_u405_summary[n++] = hx410[(se >> 12) & 0xf];
+				g0245d_u405_summary[n++] = hx410[(se >>  8) & 0xf];
+			} else {
+				static const char volatile v425_tag[] = "v425 wait field";
+				unsigned int ww = ufs8996_gpt_wait;
+				(void)v425_tag[0];
+				g0245d_u405_summary[n++] = ' ';
+				g0245d_u405_summary[n++] = 'W';
+				g0245d_u405_summary[n++] = '=';
+				g0245d_u405_summary[n++] = hx410[(ww >> 8) & 0xf];
+				g0245d_u405_summary[n++] = hx410[(ww >> 4) & 0xf];
+				g0245d_u405_summary[n++] = hx410[ww & 0xf];
+			}
+			/* g0245d v427: A=<attempt> when the GPT header was never
+			 * found after up to 4 identical LBA1 reads; otherwise the
+			 * v426 E=<count>:<name[0]><name[1]> from the partition
+			 * entry read at the header's entry LBA. */
+			if (ufs8996_gpt_off == 0xffffu) {
+				static const char volatile v427_tag[] = "v427 att hb";
+				unsigned int at = ufs8996_gpt_att;
+				(void)v427_tag[0];
+				g0245d_u405_summary[n++] = ' ';
+				g0245d_u405_summary[n++] = 'A';
+				g0245d_u405_summary[n++] = '=';
+				g0245d_u405_summary[n++] = hx410[at & 0xf];
+			} else {
+			{
+				static const char volatile v428_tag[] = "v428 pe hb";
+				unsigned int nn = ufs8996_pe_num;
+				unsigned int fl = ufs8996_pe_flag;
+				(void)v428_tag[0];
+				g0245d_u405_summary[n++] = ' ';
+				if (fl == (unsigned int)'U') {
+					/* g0245d v429: userdata located; show its start
+					 * LBA (low 32 bits) instead of the E flag. */
+					unsigned int ul = ufs8996_ud_lba;
+					g0245d_u405_summary[n++] = 'D';
+					g0245d_u405_summary[n++] = '=';
+					g0245d_u405_summary[n++] = hx410[(ul >> 28) & 0xf];
+					g0245d_u405_summary[n++] = hx410[(ul >> 24) & 0xf];
+					g0245d_u405_summary[n++] = hx410[(ul >> 20) & 0xf];
+					g0245d_u405_summary[n++] = hx410[(ul >> 16) & 0xf];
+					g0245d_u405_summary[n++] = hx410[(ul >> 12) & 0xf];
+					g0245d_u405_summary[n++] = hx410[(ul >>  8) & 0xf];
+					g0245d_u405_summary[n++] = hx410[(ul >>  4) & 0xf];
+					g0245d_u405_summary[n++] = hx410[ul & 0xf];
+					/* g0245d v430: first-block fingerprint:
+					 * '.'=empty 'u'=data no magic 'e'=ext4 'f'=f2fs */
+					{
+						unsigned int sg = ufs8996_ud_sig;
+						char mc;
+						if (sg & 4u) { mc = 'f'; }
+						else if (sg & 2u) { mc = 'e'; }
+						else if (sg & 1u) { mc = 'u'; }
+						else { mc = '.'; }
+						g0245d_u405_summary[n++] = ' ';
+						g0245d_u405_summary[n++] = 'M';
+						g0245d_u405_summary[n++] = '=';
+						g0245d_u405_summary[n++] = mc;
+					}
+				} else {
+					g0245d_u405_summary[n++] = 'E';
+					g0245d_u405_summary[n++] = '=';
+					g0245d_u405_summary[n++] = hx410[(nn >> 4) & 0xf];
+					g0245d_u405_summary[n++] = hx410[nn & 0xf];
+					g0245d_u405_summary[n++] = ':';
+					g0245d_u405_summary[n++] =
+					    (fl >= 0x20 && fl < 0x7f) ? (char)fl : '.';
+				}
+			}
+			}
+		} else {
+			unsigned int g = ufs8996_geom;
+			g0245d_u405_summary[n++] = 'G';
+			g0245d_u405_summary[n++] = '=';
+			g0245d_u405_summary[n++] = hx410[(g >> 24) & 0xf];
+			g0245d_u405_summary[n++] = hx410[(g >> 16) & 0xf];
+			g0245d_u405_summary[n++] = hx410[(g >> 8) & 0xf];
+			g0245d_u405_summary[n++] = hx410[g & 0xf];
+		}
+	}
+	g0245d_u405_summary[n] = '\0';
+	g0245d_u405_ready = 1;
+}
+
+static unsigned long g0245d_hb_count;   /* g0245d v254 */
+/* g0245d v454: bounded WDT pet budget.  The heartbeat may pet only
+ * V454_PET_BUDGET times after boot.  After that the dog is allowed to
+ * expire so a wedged pmap_switch/exec path hardware-resets the SoC. */
+static volatile unsigned int g0245d_wdt_pet_budget = 8u;
+static volatile unsigned int g0245d_wdt_pets = 0u;
+static const char volatile v454_tag[] = "v454 pet budget";
+static const char *g0245d_last_label;   /* g0245d v265: newest trace label */
+
+/* ===== g0245d DASH-v2 structured dashboard (2026-11-30) =====
+ * Inspired by the OPPO R11 (SDM660) boot-diagnostics panel: a header with
+ * a live stopwatch, then one fixed row per subsystem, all rewritten by the
+ * heartbeat so a single photo is a full state snapshot and an IRQ-off hard
+ * lock simply freezes the values instead of erasing them.
+ *
+ * v471 lineage already pins N-1..N-9 (status/ruler/probe/hb/v432/v435/
+ * v442/v453/v454).  DASH-v2 uses N-10..N-18 so none of those judgment rows
+ * are overwritten.  All fields are REAL v471 values (no fake zeros).
+ */
+static const char volatile dash_v2_tag[] = "DASH-v3 dashboard render";
+static const char volatile dash_bp_tag[] = "DASH-v7 RGB888 panel";
+
+static unsigned int g0245d_ms(void);   /* fwd decl: defined just below */
+
+static void
+g0245d_dash_row(unsigned int row, const char *s)
+{
+	unsigned int i;
+
+	g0245d_con_row = row;
+	g0245d_con_col = 0;
+	g0245d_con_fill_row(row);
+	for (i = 0; s[i] != '\0' && g0245d_con_col + 1 < g0245d_con_cols; i++) {
+		g0245d_con_putc(s[i]);
+	}
+}
+
+static void
+g0245d_dash_hex(unsigned long v)
+{
+	static const char hx[] = "0123456789abcdef";
+	unsigned int j;
+
+	for (j = 0u; j < 8u; j++) {
+		g0245d_con_putc(hx[(v >> (28u - j * 4u)) & 0xfu]);
+	}
+}
+
+static void
+g0245d_dash_render(void)
+{
+	unsigned int save_row = g0245d_con_row;
+	unsigned int save_col = g0245d_con_col;
+	unsigned int N = g0245d_con_rows;
+	unsigned int n;
+
+	static int diag_bound = 0;
+	static unsigned diag_opt = 0;
+	static unsigned diag_kva = 0;
+	static unsigned diag_pa = 0;
+	static unsigned diag_tries = 0;
+	static int diag_checked = 0;
+
+	extern volatile unsigned int ufs8996_ud_sig;
+	extern volatile unsigned int ufs8996_ud_d0;
+	extern volatile unsigned int ufs8996_ud_d1;
+	extern volatile unsigned int ufs8996_ud_d2;
+	extern volatile unsigned int ufs8996_ud_d3;
+	extern volatile unsigned int ufs8996_ud_d4;
+	extern volatile unsigned int ufs8996_ud_d5;
+	extern volatile unsigned int ufs8996_ud_d6;
+	extern volatile unsigned int ufs8996_ud_d7;
+	extern void ufs8996_wdt_status(unsigned int *out);
+	extern void boot_progress_bind(uintptr_t, unsigned, unsigned, unsigned, unsigned);
+	extern void boot_progress_bind_identity_ex(uintptr_t, unsigned, unsigned,
+	    unsigned, unsigned, unsigned, unsigned);
+	extern int boot_progress_active(void);
+	extern int boot_progress_bound(void);
+	extern int boot_progress_bind_result(void);
+	extern unsigned boot_progress_bind_count(void);
+	extern volatile unsigned int boot_progress_display_owned;
+
+	(void)dash_v2_tag[0];   /* gate string must survive in kernel.macho */
+	(void)dash_bp_tag[0];   /* v476 gate: handoff path is really compiled in */
+
+	if (!g0245d_con_ready || N < 19) {
+		return;
+	}
+
+	/* v478: v477 photo said pa=83401000 bind=1 drawn=0.  The identity bind
+	 * was called but the kit rejected it: on this board CNTFRQ_EL0 reads 0,
+	 * boot_progress_init() bailed out and 'enabled' stayed 0.  v478 gives
+	 * the kit the same 19.2 MHz fallback g0245d_ms() already uses, and
+	 * retries the bind until the kit really reports display.bound.
+	 */
+	if (!diag_checked) {
+		diag_checked = 1;
+		(void)PE_parse_boot_argn("boot-diag-fb", &diag_opt, sizeof(diag_opt));
+	}
+	if (diag_opt && !boot_progress_display_owned && !boot_progress_bound()
+	    && g0245d_con_base != 0 && (diag_tries < 8 || (diag_tries % 16) == 0)) {
+		diag_pa = (unsigned)(uintptr_t)g0245d_con_base;
+		diag_kva = (unsigned)g0245d_fb_kva((vm_offset_t)g0245d_con_base);
+		if (diag_kva != 0) {
+			boot_progress_bind((uintptr_t)diag_kva, g0245d_con_w,
+			    g0245d_con_h, g0245d_con_stride,
+			    g0245d_con_bpp > 3 ? 32 : 24);
+		} else {
+			/* v479: G0245D is RGB888 (24bpp, GRB byte order) and its
+			 * console needs a 180-degree flip + XOFF=300 for upright
+			 * text.  Pass both through so the kit can paint the same
+			 * orientation the monochrome console already uses. */
+			boot_progress_bind_identity_ex((uintptr_t)g0245d_con_base,
+			    g0245d_con_w, g0245d_con_h, g0245d_con_stride,
+			    g0245d_con_bpp > 3 ? 32 : 24, 1, G0245D_CON_XOFF);
+		}
+		diag_bound = 1;
+		diag_tries++;
+	}
+	if (boot_progress_display_owned || boot_progress_bound()) {
+		return;   /* kit owns the panel; stop drawing monochrome DASH */
+	}
+
+	/* Header: stopwatch + heartbeat — the OPPO "time=133s live XNU" line */
+	g0245d_dash_row(N - 10, "DASH live XNU hb=");
+	g0245d_con_putu((unsigned long)g0245d_hb_count, 10, 0);
+	g0245d_con_puts(" tr=");
+	g0245d_con_putu((unsigned long)g0245d_trace_seq, 10, 0);
+	g0245d_con_puts(" ms=");
+	g0245d_con_putu((unsigned long)g0245d_ms(), 10, 0);
+
+	/* Death label (last trace) */
+	g0245d_dash_row(N - 11, "DASH label=");
+	if (g0245d_last_label != 0) {
+		for (n = 0; g0245d_last_label[n] != '\0' && n < 40 &&
+		    g0245d_con_col + 1 < g0245d_con_cols; n++) {
+			g0245d_con_putc(g0245d_last_label[n]);
+		}
+	}
+
+	/* v476 handoff diagnostics: if the colour panel still does not appear,
+	 * this row says which link of the bind chain failed. */
+	g0245d_dash_row(N - 8, "DASH bp opt=");
+	g0245d_con_putu((unsigned long)diag_opt, 10, 0);
+	g0245d_con_puts(" pa=");
+	g0245d_dash_hex((unsigned long)diag_pa);
+	g0245d_con_puts(" kva=");
+	g0245d_dash_hex((unsigned long)diag_kva);
+	g0245d_con_puts(" bind=");
+	g0245d_con_putu((unsigned long)diag_bound, 10, 0);
+	g0245d_con_puts(" own=");
+	g0245d_con_putu((unsigned long)boot_progress_display_owned, 10, 0);
+	g0245d_con_puts(" drawn=");
+	g0245d_con_putu((unsigned long)boot_progress_bound(), 10, 0);
+
+	/* v478 second diagnostic row: kit state + geometry actually handed over.
+	 * res: 0=accepted, 1=disabled, 2=already owned, 3=no call. */
+	g0245d_dash_row(N - 7, "DASH bp2 act=");
+	g0245d_con_putu((unsigned long)boot_progress_active(), 10, 0);
+	g0245d_con_puts(" res=");
+	g0245d_con_putu((unsigned long)boot_progress_bind_result(), 10, 0);
+	g0245d_con_puts(" cnt=");
+	g0245d_con_putu((unsigned long)boot_progress_bind_count(), 10, 0);
+	g0245d_con_puts(" w=");
+	g0245d_con_putu((unsigned long)g0245d_con_w, 10, 0);
+	g0245d_con_puts(" h=");
+	g0245d_con_putu((unsigned long)g0245d_con_h, 10, 0);
+	g0245d_con_puts(" rb=");
+	g0245d_con_putu((unsigned long)g0245d_con_stride, 10, 0);
+	g0245d_con_puts(" d=");
+	g0245d_con_putu((unsigned long)(g0245d_con_bpp > 3 ? 32 : 24), 10, 0);
+
+	/* UFS verdict — the real v407 summary, not a zero placeholder */
+	g0245d_dash_row(N - 12, "DASH UFS ");
+	if (g0245d_u405_ready) {
+		for (n = 0; g0245d_u405_summary[n] != '\0' &&
+		    g0245d_con_col + 1 < g0245d_con_cols; n++) {
+			g0245d_con_putc(g0245d_u405_summary[n]);
+		}
+	} else {
+		g0245d_con_puts("pending");
+	}
+
+	/* UFS userdata first block — 8 real words when present */
+	g0245d_dash_row(N - 13, "DASH ud sig=");
+	g0245d_dash_hex((unsigned long)ufs8996_ud_sig);
+	g0245d_dash_row(N - 14, "DASH ud d0-d3=");
+	g0245d_dash_hex((unsigned long)ufs8996_ud_d0);
+	g0245d_con_putc(' '); g0245d_dash_hex((unsigned long)ufs8996_ud_d1);
+	g0245d_con_putc(' '); g0245d_dash_hex((unsigned long)ufs8996_ud_d2);
+	g0245d_con_putc(' '); g0245d_dash_hex((unsigned long)ufs8996_ud_d3);
+	g0245d_dash_row(N - 15, "DASH ud d4-d7=");
+	g0245d_dash_hex((unsigned long)ufs8996_ud_d4);
+	g0245d_con_putc(' '); g0245d_dash_hex((unsigned long)ufs8996_ud_d5);
+	g0245d_con_putc(' '); g0245d_dash_hex((unsigned long)ufs8996_ud_d6);
+	g0245d_con_putc(' '); g0245d_dash_hex((unsigned long)ufs8996_ud_d7);
+
+	/* WDT budget/pets + live registers — OPPO's "TIMER/WDT" subsystem row */
+	{
+		unsigned int wv[4] = { 0u, 0u, 0u, 0u };
+		ufs8996_wdt_status(wv);
+		g0245d_dash_row(N - 16, "DASH WDT pet=");
+		g0245d_con_putu((unsigned long)g0245d_wdt_pets, 10, 0);
+		g0245d_con_puts(" budget=");
+		g0245d_con_putu((unsigned long)g0245d_wdt_pet_budget, 10, 0);
+		g0245d_con_puts(" STS=");
+		g0245d_dash_hex((unsigned long)wv[1]);
+		g0245d_con_puts(" BITE=");
+		g0245d_dash_hex((unsigned long)wv[3]);
+	}
+
+	/* Self-description, copied in spirit from the OPPO panel */
+	g0245d_dash_row(N - 17, "DASH no auto reboot; IRQ-off hard lock stops refresh");
+	g0245d_dash_row(N - 18, "DASH-v7 g0245d / XNU 16.5 / MSM8996");
+
+	g0245d_con_sync();
+	g0245d_con_row = save_row;
+	g0245d_con_col = save_col;
+}
+
+/* g0245d v471 ms: monotonic milliseconds since boot, straight off the
+ * ARM generic timer.  Turns each photo into a stopwatch reading so we can
+ * tell a fixed-schedule kill from a real wedge. */
+static unsigned int
+g0245d_ms(void)
+{
+	static unsigned long long v471_frq;
+	unsigned long long v471_pc;
+
+	if (v471_frq == 0ull) {
+		__asm__ volatile("mrs %0, cntfrq_el0" : "=r"(v471_frq));
+		if (v471_frq == 0ull || v471_frq < 1000ull) {
+			v471_frq = 19200000ull;
+		}
+	}
+	__asm__ volatile("mrs %0, cntpct_el0" : "=r"(v471_pc));
+	return (unsigned int)(v471_pc / (v471_frq / 1000ull));
+}
+
+static void
+g0245d_hb(void)
+{
+	unsigned int    save_row = g0245d_con_row;
+	unsigned int    save_col = g0245d_con_col;
+
+	if (!g0245d_con_ready || g0245d_con_rows < 5) {
+		return;
+	}
+	g0245d_con_row = g0245d_con_rows - 4;
+	g0245d_con_col = 0;
+	g0245d_con_fill_row(g0245d_con_row);
+	g0245d_con_puts("hb307 "); /* g0245d v307: verdict marker */
+	g0245d_con_putu((unsigned long)g0245d_trace_seq, 10, 0);
+	g0245d_con_putc('/');
+	g0245d_con_putu((unsigned long)++g0245d_hb_count, 10, 0);
+	/* g0245d v265: the ring can be cleared mid-wrap, leaving no readable
+	 * newest line.  Append the label here, clipped so it never wraps.
+	 */
+	if (g0245d_u405_ready) {
+		/* g0245d v407: UFS verdict takes the label slot so it stays
+		 * visible through the exec panic probe storm. */
+		unsigned int n = 0;
+		g0245d_con_puts(" ");
+		while (g0245d_u405_summary[n] != '\0' &&
+		    g0245d_con_col + 1 < g0245d_con_cols) {
+			g0245d_con_putc(g0245d_u405_summary[n++]);
+		}
+	} else if (g0245d_last_label != 0) {
+		unsigned int n = 0;
+		g0245d_con_puts(" ");
+		while (g0245d_last_label[n] != '\0' && n < 40 &&
+		    g0245d_con_col + 1 < g0245d_con_cols) {
+			g0245d_con_putc(g0245d_last_label[n++]);
+		}
+	}
+	/* g0245d v433: pin the userdata first-block dump one row above the
+	 * heartbeat (con_rows - 5).  Redrawn on every heartbeat so the
+	 * exec-panic trace flood can never flush it off the screen. */
+		/* g0245d v433: externs are function-scoped here; the ones in
+		 * g0245d_set_u405 do not reach g0245d_hb. */
+		extern volatile unsigned int ufs8996_ud_ck;
+		extern volatile unsigned int ufs8996_ud_ckn;
+		extern volatile unsigned int ufs8996_ud_b1st;
+		extern volatile unsigned int ufs8996_gpt_dbw;
+		extern volatile unsigned int g0245d_mhw[8];
+		extern volatile unsigned int ufs8996_ud_sig;
+		extern volatile unsigned int ufs8996_ud_d0;
+		extern volatile unsigned int ufs8996_ud_d1;
+		extern volatile unsigned int ufs8996_ud_d2;
+		extern volatile unsigned int ufs8996_ud_d3;
+		extern volatile unsigned int ufs8996_ud_d4;
+		extern volatile unsigned int ufs8996_ud_d5;
+		extern volatile unsigned int ufs8996_ud_d6;
+		extern volatile unsigned int ufs8996_ud_d7;
+	if (ufs8996_ud_sig != 0u) {
+		static const char volatile v433_tag[] = "v433 ud row";
+		static const char v433_hx[] = "0123456789abcdef";
+		unsigned int rw = g0245d_con_rows - 5;
+		unsigned int dw0 = ufs8996_ud_d0;
+		unsigned int dw1 = ufs8996_ud_d1;
+		unsigned int dw2 = ufs8996_ud_d2;
+		unsigned int dw3 = ufs8996_ud_d3;
+		unsigned int kk, jj;
+		(void)v433_tag[0];
+		g0245d_con_fill_row(rw);
+		g0245d_con_row = rw;
+		g0245d_con_col = 0;
+		g0245d_con_puts("v432 ");
+		extern volatile unsigned int ufs8996_ud_d4;
+		extern volatile unsigned int ufs8996_ud_d5;
+		extern volatile unsigned int ufs8996_ud_d6;
+		extern volatile unsigned int ufs8996_ud_d7;
+		for (kk = 0; kk < 8u; kk++) {
+			unsigned int w = (kk == 0u) ? dw0 :
+			    (kk == 1u) ? dw1 : (kk == 2u) ? dw2 :
+			    (kk == 3u) ? dw3 : (kk == 4u) ? ufs8996_ud_d4 :
+			    (kk == 5u) ? ufs8996_ud_d5 :
+			    (kk == 6u) ? ufs8996_ud_d6 : ufs8996_ud_d7;
+			for (jj = 0; jj < 8u; jj++) {
+				g0245d_con_putc(v433_hx[(w >> (28u - jj * 4u)) & 0xfu]);
+			}
+			g0245d_con_putc(' ');
+		}
+	}
+	/* g0245d v435: pin the 4-block rolling checksum one row above the
+	 * v432 dump row (con_rows - 6).  The same ck on every boot means
+	 * consecutive DMA reads are reliable and the cache fix holds. */
+	if (ufs8996_ud_ckn != 0u) {
+		static const char volatile v435_tag[] = "v435 ck row";
+		static const char v435_hx[] = "0123456789abcdef";
+		unsigned int rw = g0245d_con_rows - 6;
+		unsigned int cw = ufs8996_ud_ck;
+		unsigned int cn = ufs8996_ud_ckn;
+		unsigned int sb = ufs8996_ud_b1st;
+		unsigned int jj;
+		(void)v435_tag[0];
+		g0245d_con_fill_row(rw);
+		g0245d_con_row = rw;
+		g0245d_con_col = 0;
+		g0245d_con_puts("v435 n=");
+		g0245d_con_putc('0' + (cn & 0xfu));
+		g0245d_con_puts(" s=");
+		g0245d_con_putc(v435_hx[(sb >> 4) & 0xfu]);
+		g0245d_con_putc(v435_hx[sb & 0xfu]);
+		g0245d_con_puts(" d=");
+		{
+			unsigned int db = ufs8996_gpt_dbw;
+			if ((db >> 12u) != 0u) { db = 0xfffu; }
+			g0245d_con_putc(v435_hx[(db >> 8u) & 0xfu]);
+			g0245d_con_putc(v435_hx[(db >> 4u) & 0xfu]);
+			g0245d_con_putc(v435_hx[db & 0xfu]);
+		}
+		g0245d_con_puts(" ck=");
+		for (jj = 0; jj < 8u; jj++) {
+			g0245d_con_putc(v435_hx[(cw >> (28u - jj * 4u)) & 0xfu]);
+		}
+	}
+	/* g0245d v442: pin the exec-failure mach_header words (rows-7):
+        magic / cputype / filetype / ncmds of what load_machfile saw. */
+	if (g0245d_mhw[0] != 0u) {
+		static const char volatile v442_tag[] = "v442 mh row";
+		static const char v442_hx[] = "0123456789abcdef";
+		unsigned int rw = g0245d_con_rows - 7;
+		unsigned int kk, jj;
+		(void)v442_tag[0];
+		g0245d_con_fill_row(rw);
+		g0245d_con_row = rw;
+		g0245d_con_col = 0;
+		g0245d_con_puts("v442");
+		for (kk = 0; kk < 4u; kk++) {
+			unsigned int w = g0245d_mhw[kk];
+			g0245d_con_putc(' ');
+			for (jj = 0; jj < 8u; jj++) {
+				g0245d_con_putc(v442_hx[(w >> (28u - jj * 4u)) & 0xfu]);
+			}
+		}
+	}
+	/* g0245d v453: pin the live APSS WDT registers on rows-8.
+	 * EN/STS/BARK/BITE prove whether the v452 watchdog was armed and
+	 * whether it is counting down between heartbeats. */
+	{
+		extern void ufs8996_wdt_status(unsigned int *out);
+		static const char volatile v453_tag[] = "v453 wdt row";
+		static const char v453_hx[] = "0123456789abcdef";
+		unsigned int rw = g0245d_con_rows - 8;
+		unsigned int wv[4] = { 0u, 0u, 0u, 0u };
+		unsigned int kk, jj;
+		(void)v453_tag[0];
+		ufs8996_wdt_status(wv);
+		g0245d_con_fill_row(rw);
+		g0245d_con_row = rw;
+		g0245d_con_col = 0;
+		g0245d_con_puts("v453");
+		for (kk = 0; kk < 4u; kk++) {
+			g0245d_con_putc(' ');
+			for (jj = 0; jj < 8u; jj++) {
+				g0245d_con_putc(v453_hx[(wv[kk] >> (28u - jj * 4u)) & 0xfu]);
+			}
+		}
+	}
+	/* g0245d v454: pin the pet budget on rows-9.  Shows the remaining
+	 * budget, total pets issued, and the live WDT STS word so a photo
+	 * proves the dog was finally allowed to expire. */
+	{
+		extern void ufs8996_wdt_status(unsigned int *out);
+		static const char volatile v454_row_tag[] = "v454 wdt row";
+		static const char v454_hx[] = "0123456789abcdef";
+		unsigned int rw = g0245d_con_rows - 9;
+		unsigned int wv[4] = { 0u, 0u, 0u, 0u };
+		unsigned int jj, kk;
+		unsigned int vals[4];
+		(void)v454_row_tag[0];
+		vals[0] = g0245d_wdt_pet_budget;
+		vals[1] = g0245d_wdt_pets;
+		ufs8996_wdt_status(wv);
+		vals[2] = wv[1];
+		/* g0245d v471 ms: 4th word = ms since boot (the stopwatch). */
+		vals[3] = g0245d_ms();
+		{
+			static const char volatile v471_tag[] = "v471 ms";
+			(void)v471_tag[0];
+		}
+		g0245d_con_fill_row(rw);
+		g0245d_con_row = rw;
+		g0245d_con_col = 0;
+		g0245d_con_puts("v454");
+		for (kk = 0u; kk < 4u; kk++) {
+			g0245d_con_putc(' ');
+			for (jj = 0u; jj < 8u; jj++) {
+				g0245d_con_putc(v454_hx[(vals[kk] >> (28u - jj * 4u)) & 0xfu]);
+			}
+		}
+	}
+	/* g0245d v452: pet the APSS watchdog on every heartbeat.  If the
+	 * bus wedges and the heartbeat stops, the WDT bites and reboots. */
+	{
+		extern void ufs8996_wdt_pet(void);
+		static const char volatile v452_pet_tag[] = "v452 wdt pet";
+		(void)v452_pet_tag[0];
+		(void)v454_tag[0];
+		/* g0245d v469 pet forever: pet on EVERY heartbeat, forever.  The v454 budget
+		 * (8 pets) let the APSS WDT bite ~12s into every boot -- the
+		 * deterministic hb 9093..9170 "death" was our own watchdog,
+		 * not a kernel bug. */
+		g0245d_wdt_pets++;
+		ufs8996_wdt_pet();
+	}
+	/* g0245d v446: persist boot progress to the UFS scratch LBA every
+	 * 8th heartbeat; the next boot's v432 row reads it back and the
+	 * comparison with the frozen screen's hb count decides whether the
+	 * system was still running behind the dead display. */
+	{
+		extern void ufs8996_scratch_write(unsigned int, unsigned int,
+		    unsigned int, const char volatile *);
+		static unsigned int v446_div;
+		/* g0245d v448/v450: every 2nd heartbeat; the label pointer is
+		 * passed FULL 64-bit (v448 truncated it -- ldrsb abort). */
+		/* g0245d v468: ban scratch writes past hb 8000.  Every death
+		 * so far lands right after a completed "v446 scr st" write in
+		 * the hb 9126..9170 window (exec/cs-blob phase).  If the bus
+		 * hang IS the scratch write, banning writes past 8000 lets
+		 * the kernel sail past the death window; the on-disk record
+		 * then stays at the hb<8000 write and the v430/v432 readback
+		 * works again (no interleaved writes during UFS init). */
+		/* g0245d v469: unban -- the hb~9100 deaths were the WDT bite,
+		 * not the scratch write. */
+		/* g0245d v470 no hb ufs: one scratch write polls the UFS
+		 * doorbell for up to 1e6 iterations with interrupts off, while
+		 * the heartbeat pets the watchdog only once.  A stuck transfer
+		 * freezes the heartbeat and the WDT bites ~12s later.  Stop
+		 * writing from the heartbeat; the divider still advances. */
+		static const char volatile v470_tag[] = "v470 no hb ufs";
+		(void)v470_tag[0];
+		++v446_div;
+		if (0) {
+			ufs8996_scratch_write(0x53434730u,
+			    (unsigned int)g0245d_hb_count,
+			    (unsigned int)g0245d_trace_seq,
+			    g0245d_last_label);
+		}
+	}
+	/* DASH-v2: rewrite the whole structured dashboard every beat, then a
+	 * single sync covers the hb/probe rows and all DASH rows. */
+	g0245d_dash_render();
+	g0245d_con_sync();
+	g0245d_con_row = save_row;
+	g0245d_con_col = save_col;
+}
+
+void
+g0245d_trace(const char *label)
+{
+	/* g0245d v236: if something cleared the console's ready flag while
+	 * the framebuffer is still valid, take it back instead of going
+	 * silent.  Silence here would look exactly like a hang.
+	 */
+	if (!g0245d_con_ready && g0245d_con_base != 0) {
+		g0245d_con_ready = 1;
+		g0245d_con_owns_text = 1;
+		g0245d_con_printf("%u v236 console rearmed\n",
+		    ++g0245d_trace_seq);
+		g0245d_con_sync();
+	}
+	g0245d_last_label = label;
+	g0245d_con_printf("%u %s\n", ++g0245d_trace_seq, label);
+	g0245d_hb();
+}
+
+/* g0245d v236: label + one index, used to log walk progress. */
+void
+g0245d_trace_u(const char *label, unsigned int value)
+{
+	g0245d_con_printf("%u %s %u\n", ++g0245d_trace_seq, label, value);
+	g0245d_con_sync();
+	/* g0245d v272: keep the fixed row honest -- without this the row
+	 * keeps showing an older label and misleads the photo reading.
+	 */
+	g0245d_last_label = label;
+	g0245d_hb();
+}
+
+/* g0245d v248: a trace whose label is a plain string literal, possibly
+ * carrying a trailing newline (bsd_init's stage names do).  Copy at most 48
+ * bytes and stop at the newline, so each stage still occupies one ring row.
+ */
+void
+g0245d_trace_lit(const char *s)
+{
+	char           buf[49];
+	unsigned int   i;
+
+	if (!g0245d_con_ready || s == 0) {
+		return;
+	}
+	for (i = 0; i < 48 && s[i] != '\0' && s[i] != '\n'; i++) {
+		buf[i] = s[i];
+	}
+	buf[i] = '\0';
+	g0245d_con_printf("%u %s\n", ++g0245d_trace_seq, buf);
+	g0245d_con_sync();
+	/* g0245d v272: publish the stage name to the fixed row too. */
+	static char g0245d_lit_label[49];
+	for (unsigned int j = 0; j <= i && j < 48; j++) {
+		g0245d_lit_label[j] = buf[j];
+	}
+	g0245d_last_label = g0245d_lit_label;
+	g0245d_hb();
+}
+
+void
+g0245d_tracev(const char *label, unsigned long long value)
+{
+	/* g0245d v274: tracev used to be mute -- no label update, no
+	 * heartbeat -- which hid the final ~31 traces of the v272/v273
+	 * boots behind a stale "hi alloc enter" label.  Make it honest.
+	 */
+	g0245d_last_label = label;
+	g0245d_con_printf("%u %s %p\n", ++g0245d_trace_seq, label,
+	    (void *)(uintptr_t)value);
+	g0245d_con_sync();
+	g0245d_hb();
+}
+
+/* g0245d v235: trace that carries a Mach-O segment name.  segname is
+ * char[16] and is not guaranteed to be NUL-terminated, so copy first.
+ */
+void
+g0245d_trace_seg(const char *label, const char *segname)
+{
+	char           buf[17];
+	unsigned int   i;
+
+	if (!g0245d_con_ready) {
+		return;
+	}
+	for (i = 0; i < 16 && segname != 0 && segname[i] != '\0'; i++) {
+		buf[i] = segname[i];
+	}
+	buf[i] = '\0';
+	g0245d_con_printf("%u %s %s\n", ++g0245d_trace_seq, label, buf);
+	g0245d_con_sync();
+}
+
+/* ===== g0245d v226 console END ===== */
+
+/* g0245d v213: used only during the boot CPU's pre-arm_vm_init WFE setup.
+ * The value operand pins the preceding computation before its checkpoint.
+ */
+void g0245d_wfe_mark(unsigned int row, unsigned char g, unsigned char r, unsigned char b, uint64_t value);
+
+void __attribute__((noinline))
+g0245d_wfe_mark(unsigned int row, unsigned char g, unsigned char r, unsigned char b, uint64_t value)
+{
+	__asm__ volatile ("" :: "r"(value) : "memory");
+	g0245d_con_printf("%u wfe row=%u val=%p\n",
+	    g0245d_con_seq, row, (void *)(uintptr_t)value);
+	g0245d_fb_band(BootArgs, row, g, r, b);
+}
+
+/* g0245d v225: band probe usable from pexpert/, where boot_args is not in
+ * scope.  BootArgs is the global arm_init.c already keeps for itself. */
+void
+g0245d_band_here(
+	unsigned int    row,
+	unsigned char   g,
+	unsigned char   r,
+	unsigned char   b)
+{
+	g0245d_con_printf("%u pexpert row=%u\n", g0245d_con_seq, row);
+	g0245d_fb_band(BootArgs, row, g, r, b);
+}
+
+__startup_func
+void
+arm_init(
+	boot_args       *args)
+{
+	unsigned int    maxmem;
+	uint32_t        memsize;
+	uint64_t        xmaxmem;
+	thread_t        thread;
+	DTEntry chosen = NULL;
+	unsigned int dt_entry_size = 0;
+
+	arm_setup_pre_sign();
+
+	/* g0245d v215: clear the panel so no stale menu/logo/bar can be
+	 * mistaken for a checkpoint of this boot. */
+	g0245d_fb_wipe(args);
+
+	/* g0245d v226: text console on the same framebuffer the bands use. */
+	g0245d_con_init(args);
+	g0245d_con_printf("G0245D XNU %s %s\n", "v231", "xalign+ruler");
+	g0245d_con_printf("fb pa=%p stride=%u w=%u h=%u bpp=%u\n",
+	    (void *)args->Video.v_baseAddr,
+	    (unsigned int)args->Video.v_rowBytes,
+	    (unsigned int)args->Video.v_width,
+	    (unsigned int)args->Video.v_height,
+	    (unsigned int)args->Video.v_depth);
+	g0245d_con_printf("cols=%u rows=%u physbase=%p xoff=%u\n",
+	    g0245d_con_cols, g0245d_con_rows, (void *)args->physBase,
+	    (unsigned int)G0245D_CON_XOFF);
+	g0245d_con_ruler();
+
+	/* g0245d v210: mark 7 (rose) - arm_init body reached from start.s. */
+	g0245d_mark(args, 1440, 0x00, 0xFF, 0x80, "arm_init body reached");
+
+	arm_slide_rebase_and_sign_image();
+
+	/* If kernel integrity is supported, use a constant copy of the boot args. */
+	const_boot_args = *args;
+	BootArgs = args = &const_boot_args;
+
+	cpu_data_init(&BootCpuData);
+#if defined(HAS_APPLE_PAC)
+	/* bootstrap cpu process dependent key for kernel has been loaded by start.s */
+	BootCpuData.rop_key = ml_default_rop_pid();
+	BootCpuData.jop_key = ml_default_jop_pid();
+#endif /* defined(HAS_APPLE_PAC) */
+
+	PE_init_platform(FALSE, args); /* Get platform expert set up */
+
+	/* g0245d v210: mark 8 (violet) - platform expert came up. */
+	g0245d_mark(args, 1460, 0x80, 0x00, 0xFF, "PE_init_platform returned");
+
+	boot_progress_init();
+
+	/* g0245d v211: mark 1500 - boot_progress_init returned. */
+	g0245d_mark(args, 1500, 0x80, 0xFF, 0x00, "boot_progress_init returned");
+
+#if __arm64__
+	/* g0245d v212: mark 1660 - entering timer/wfe/misc diagnostics. */
+	g0245d_mark(args, 1660, 0xFF, 0xFF, 0xFF, "entering timer/apple diag");
+	configure_timer_apple_regs();
+	/* g0245d v212: mark 1680 - configure_timer_apple_regs returned. */
+	g0245d_mark(args, 1680, 0x00, 0xFF, 0x00, "configure_timer_apple_regs done");
+#if G0245D_SKIP_WFE_TIMEOUT
+	/* g0245d v217: the WFE event-stream setup is the last thing before the
+	 * boot stops. It is only needed to bound idle WFE sleeps, so bring-up
+	 * boots without it: if the boot now passes 1700/1720 the event stream
+	 * (CNTKCTL_EL1) is the blocker. */
+#else
+	wfe_timeout_configure();
+#endif
+	/* g0245d v212: mark 1700 - wfe_timeout_configure returned. */
+	g0245d_mark(args, 1700, 0xFF, 0x00, 0xFF, "wfe block skipped (v217)");
+#if G0245D_SKIP_WFE_TIMEOUT
+#else
+	wfe_timeout_init();
+#endif
+	/* g0245d v212: mark 1720 - wfe_timeout_init returned. */
+	g0245d_mark(args, 1720, 0xFF, 0xFF, 0x00, "after wfe skip");
+
+	configure_misc_apple_boot_args();
+	/* g0245d v212: mark 1740 - configure_misc_apple_boot_args returned. */
+	g0245d_mark(args, 1740, 0x00, 0xFF, 0xFF, "before PE_init_platform tail");
+	configure_misc_apple_regs();
+	/* g0245d v212: mark 1760 - configure_misc_apple_regs returned. */
+	g0245d_mark(args, 1760, 0xFF, 0x00, 0x00, "arm_init entry");
+
+	/* g0245d v211: mark 1520 - apple timer/wfe/misc setup returned. */
+	g0245d_mark(args, 1520, 0x00, 0x80, 0xFF, "timer regs configured");
+
+#if (DEVELOPMENT || DEBUG)
+	unsigned long const *platform_stall_ptr = NULL;
+
+	if (SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess) {
+		panic("%s: Unable to find 'chosen' DT node", __FUNCTION__);
+	}
+
+	// Not usable TUNABLE here because TUNABLEs are parsed at a later point.
+	if (SecureDTGetProperty(chosen, "xnu_platform_stall", (void const **)&platform_stall_ptr,
+	    &dt_entry_size) == kSuccess) {
+		xnu_platform_stall_value = *platform_stall_ptr;
+	}
+
+	platform_stall_panic_or_spin(PLATFORM_STALL_XNU_LOCATION_ARM_INIT);
+
+	chosen = NULL; // Force a re-lookup later on since VM addresses are not final at this point
+	dt_entry_size = 0;
+#endif
+
+
+	{
+		/* Native non-Apple 4K builds expose the hardware page size at any RAM size. */
+#if !defined(APPLE_ARM64_ARCH_FAMILY) && !__ARM_16K_PG__
+		PAGE_SHIFT_CONST = ARM_PGSHIFT;
+#else
+		/*
+		 * Select the advertised kernel page size.
+		 */
+		if (args->memSize > 1ULL * 1024 * 1024 * 1024) {
+			/*
+			 * arm64 device with > 1GB of RAM:
+			 * kernel uses 16KB pages.
+			 */
+			PAGE_SHIFT_CONST = PAGE_MAX_SHIFT;
+		} else {
+			/*
+			 * arm64 device with <= 1GB of RAM:
+			 * kernel uses hardware page size
+			 * (4KB for H6/H7, 16KB for H8+).
+			 */
+			PAGE_SHIFT_CONST = ARM_PGSHIFT;
+		}
+
+#endif
+
+#if !defined(APPLE_ARM64_ARCH_FAMILY) && !__ARM_16K_PG__
+		page_shift_user32 = ARM_PGSHIFT;
+#else
+		/* 32-bit apps always see 16KB page size */
+		page_shift_user32 = PAGE_MAX_SHIFT;
+#endif
+#ifdef  APPLETYPHOON
+		if (PE_parse_boot_argn("cpus_defeatures", &cpus_defeatures, sizeof(cpus_defeatures))) {
+			if ((cpus_defeatures & 0xF) != 0) {
+				cpu_defeatures_set(cpus_defeatures & 0xF);
+			}
+		}
+#endif
+	}
+#endif
+
+	ml_parse_cpu_topology();
+
+
+	master_cpu = ml_get_boot_cpu_number();
+	assert(master_cpu >= 0 && master_cpu <= ml_get_max_cpu_number());
+
+	BootCpuData.cpu_number = (unsigned short)master_cpu;
+	BootCpuData.intstack_top = (vm_offset_t) &intstack_top;
+	BootCpuData.istackptr = BootCpuData.intstack_top;
+#if __arm64__
+	BootCpuData.excepstack_top = (vm_offset_t) &excepstack_top;
+	BootCpuData.excepstackptr = BootCpuData.excepstack_top;
+#endif
+	CpuDataEntries[master_cpu].cpu_data_vaddr = &BootCpuData;
+	CpuDataEntries[master_cpu].cpu_data_paddr = (void *)((uintptr_t)(args->physBase)
+	    + ((uintptr_t)&BootCpuData
+	    - (uintptr_t)(args->virtBase)));
+
+
+	/* g0245d v211: mark 1540 - cpu topology ready, thread_bootstrap next. */
+	g0245d_mark(args, 1540, 0xC0, 0xFF, 0x00, "cpu topology ready");
+	thread = thread_bootstrap();
+	thread->machine.CpuDatap = &BootCpuData;
+	thread->machine.pcpu_data_base = (vm_offset_t)0;
+	machine_set_current_thread(thread);
+
+	/* g0245d v211: mark 1560 - thread_bootstrap returned. */
+	g0245d_mark(args, 1560, 0xC0, 0x00, 0xFF, "thread_bootstrap returned");
+
+	/*
+	 * Preemption is enabled for this thread so that it can lock mutexes without
+	 * tripping the preemption check. In reality scheduling is not enabled until
+	 * this thread completes, and there are no other threads to switch to, so
+	 * preemption level is not really meaningful for the bootstrap thread.
+	 */
+	thread->machine.preemption_count = 0;
+	cpu_bootstrap();
+
+	/* g0245d v211: mark 1580 - cpu_bootstrap returned. */
+	g0245d_mark(args, 1580, 0xFF, 0x00, 0x80, "cpu_bootstrap returned");
+
+	/* g0245d v218: bisect the 1580 -> 1600 window. Rows 1000-1060 land in the
+	 * empty middle of the panel so they never collide with the 1440-1760 stack. */
+	g0245d_mark(args, 1000, 0xC0, 0xFF, 0x80, "before rtclock_early_init");	/* peach: before rtclock_early_init */
+	rtclock_early_init();
+	g0245d_mark(args, 1020, 0xC0, 0x00, 0xC0, "rtclock_early_init ret");	/* bright-teal: rtclock_early_init returned */
+
+	kernel_debug_string_early("kernel_startup_bootstrap");
+	kernel_startup_bootstrap();
+	g0245d_mark(args, 1040, 0x80, 0xC0, 0xFF, "kernel_startup_bootstrap ret");	/* lavender: kernel_startup_bootstrap returned */
+
+	/*
+	 * Initialize the timer callout world
+	 */
+	g0245d_mark(args, 1060, 0x80, 0x80, 0x00, "timer_call_init enter");	/* olive: before timer_call_init */
+	timer_call_init();
+
+	/* g0245d v211: mark 1600 - timer_call_init returned. */
+	g0245d_mark(args, 1600, 0x80, 0x00, 0x80, "timer_call_init returned");
+
+	cpu_init();
+
+	processor_bootstrap();
+
+	/* g0245d v211: mark 1640 - processor_bootstrap returned. */
+	g0245d_mark(args, 1640, 0x80, 0x80, 0xFF, "processor_bootstrap returned");
+
+	if (PE_parse_boot_argn("maxmem", &maxmem, sizeof(maxmem))) {
+		xmaxmem = (uint64_t) maxmem * (1024 * 1024);
+	} else if (PE_get_default("hw.memsize", &memsize, sizeof(memsize))) {
+		xmaxmem = (uint64_t) memsize;
+	} else {
+		xmaxmem = 0;
+	}
+
+#if SCHED_HYGIENE_DEBUG
+	{
+		int wdt_boot_arg = 0;
+		bool const wdt_disabled = (PE_parse_boot_argn("wdt", &wdt_boot_arg, sizeof(wdt_boot_arg)) && (wdt_boot_arg == -1));
+
+		/* Disable if WDT is disabled */
+		if (wdt_disabled || kern_feature_override(KF_INTERRUPT_MASKED_DEBUG_OVRD)) {
+			interrupt_masked_debug_mode = SCHED_HYGIENE_MODE_OFF;
+		} else if (kern_feature_override(KF_SCHED_HYGIENE_DEBUG_PMC_OVRD)) {
+			/*
+			 * The sched hygiene facility can, in adition to checking time, capture
+			 * metrics provided by the cycle and instruction counters available in some
+			 * systems. Check if we should enable this feature based on the validation
+			 * overrides.
+			 */
+			sched_hygiene_debug_pmc = 0;
+		}
+
+		if (wdt_disabled || kern_feature_override(KF_PREEMPTION_DISABLED_DEBUG_OVRD)) {
+			sched_preemption_disable_debug_mode = SCHED_HYGIENE_MODE_OFF;
+		}
+	}
+#endif /* SCHED_HYGIENE_DEBUG */
+
+	nanoseconds_to_absolutetime(XCALL_ACK_TIMEOUT_NS, &xcall_ack_timeout_abstime);
+
+#if HAS_BP_RET
+	PE_parse_boot_argn("bpret", &bp_ret, sizeof(bp_ret));
+	set_bp_ret(); // Apply branch predictor retention settings to boot CPU
+#endif
+
+	PE_parse_boot_argn("immediate_NMI", &force_immediate_debug_halt, sizeof(force_immediate_debug_halt));
+
+#if __ARM_PAN_AVAILABLE__
+	__builtin_arm_wsr("pan", 1);
+#endif  /* __ARM_PAN_AVAILABLE__ */
+
+	/* g0245d v210: mark 9 (orange) - early init done, arm_vm_init next. */
+	g0245d_mark(args, 1480, 0xFF, 0x80, 0x00, "pre-arm_vm_init tail done");
+
+	boot_progress_stage("arm_vm_init enter");
+	arm_vm_init(xmaxmem, args);
+	boot_progress_stage("arm_vm_init returned");
+	/* g0245d v220: mark 1400 - arm_vm_init returned. */
+	g0245d_mark(args, 1400, 0xE0, 0xE0, 0xFF, "arm_vm_init returned");
+
+	if (debug_boot_arg) {
+		patch_low_glo();
+	}
+
+#if __arm64__ && WITH_CLASSIC_S2R
+	sleep_token_buffer_init();
+#endif
+
+	PE_consistent_debug_inherit();
+
+	/* Setup debugging output. */
+	const unsigned int serial_exists = serial_init();
+	/* g0245d v220: mark 1380 - serial_init done. */
+	g0245d_mark(args, 1380, 0xFF, 0xE0, 0xE0, "serial_init returned");
+	kernel_startup_initialize_upto(STARTUP_SUB_KPRINTF);
+	g0245d_mark(args, 1080, 0x00, 0xFF, 0x00, "startup_upto(KPRINTF) returned");	/* g0245d v224: kprintf subsystem up */
+	kprintf("kprintf initialized\n");
+	g0245d_mark(args, 1100, 0xFF, 0x00, 0x00, "first kprintf returned");	/* g0245d v224: first kprintf returned */
+
+	serialmode = 0;
+	if (PE_parse_boot_argn("serial", &serialmode, sizeof(serialmode))) {
+		/* Do we want a serial keyboard and/or console? */
+		kprintf("Serial mode specified: %08X\n", serialmode);
+		disable_iolog_serial_output = (serialmode & SERIALMODE_NO_IOLOG) != 0;
+		enable_dklog_serial_output = (serialmode & SERIALMODE_DKLOG) != 0;
+		int force_sync = serialmode & SERIALMODE_SYNCDRAIN;
+		if (force_sync || PE_parse_boot_argn("drain_uart_sync", &force_sync, sizeof(force_sync))) {
+			if (force_sync) {
+				serialmode |= SERIALMODE_SYNCDRAIN;
+				kprintf(
+					"WARNING: Forcing uart driver to output synchronously."
+					"printf()s/IOLogs will impact kernel performance.\n"
+					"You are advised to avoid using 'drain_uart_sync' boot-arg.\n");
+			}
+		}
+		/* If on-demand is selected, disable serials until reception. */
+		bool on_demand = !!(serialmode & SERIALMODE_ON_DEMAND);
+		if (on_demand && !(serialmode & SERIALMODE_INPUT)) {
+			kprintf(
+				"WARNING: invalid serial boot-args : ON_DEMAND (0x%x) flag "
+				"requires INPUT(0x%x). Ignoring ON_DEMAND.\n",
+				SERIALMODE_ON_DEMAND, SERIALMODE_INPUT
+				);
+			on_demand = 0;
+		}
+		serial_set_on_demand(on_demand);
+	}
+	if (kern_feature_override(KF_SERIAL_OVRD)) {
+		serialmode = 0;
+	}
+
+	g0245d_mark(args, 1120, 0xFF, 0x00, 0xFF, "serial boot-arg block done");	/* g0245d v224: serial boot-arg block done */
+	/* Start serial if requested and a serial device was enumerated in serial_init(). */
+	if ((serialmode & SERIALMODE_OUTPUT) && serial_exists) {
+		serial_console_enabled = true;
+		(void)switch_to_serial_console(); /* Switch into serial mode from video console */
+		disableConsoleOutput = FALSE;     /* Allow printfs to happen */
+	}
+	PE_create_console();
+	g0245d_mark(args, 1140, 0x00, 0x00, 0xFF, "PE_create_console returned");	/* g0245d v224: PE_create_console returned */
+
+	/* setup console output */
+	PE_init_printf(FALSE);
+	/* g0245d v220: mark 1360 - printf/console initialised. */
+	g0245d_mark(args, 1360, 0xE0, 0xFF, 0xE0, "PE_init_printf returned");
+
+	/* g0245d v227: PE_init_kprintf() falls back to
+	 * console_write_unbuffered() because serial_init() returns 0 here,
+	 * and that needs a video console we never manage to build.  Point
+	 * the kernel's kprintf sink at this console instead, so from here on
+	 * every kprintf()/panic() lands on the panel as text.
+	 */
+	PE_kputc = g0245d_con_putc;
+	g0245d_mark(args, 1340, 0x20, 0x20, 0xFF, "kprintf routed to fb console");
+
+#if __arm64__
+#if DEBUG
+	dump_kva_space();
+#endif
+#endif
+
+	g0245d_mark(args, 1780, 0x00, 0xA0, 0xFF, "after dump_kva_space");
+	cpu_machine_idle_init(TRUE);
+	g0245d_mark(args, 1800, 0x60, 0x00, 0xFF, "cpu_machine_idle_init returned");
+
+	PE_init_platform(TRUE, &BootCpuData);
+	g0245d_mark(args, 1820, 0xFF, 0x40, 0x00, "PE_init_platform(TRUE) returned");
+
+#if __arm64__
+	extern bool cpu_config_correct;
+	if (!cpu_config_correct) {
+		panic("The cpumask=N boot arg cannot be used together with cpus=N, and the boot CPU must be enabled");
+	}
+
+	ml_map_cpu_pio();
+	g0245d_mark(args, 1840, 0x00, 0xC0, 0x40, "ml_map_cpu_pio returned");
+#endif
+
+	cpu_timebase_init(TRUE);
+	g0245d_mark(args, 1860, 0xFF, 0xD0, 0x00, "cpu_timebase_init returned");
+
+#if KPERF
+	/* kptimer_curcpu_up() must be called after cpu_timebase_init */
+	kptimer_curcpu_up();
+#endif /* KPERF */
+
+	PE_init_cpu();
+	fiq_context_init(TRUE);
+	g0245d_mark(args, 1880, 0xFF, 0x00, 0xC0, "PE_init_cpu/fiq returned");
+
+
+#if HIBERNATION
+	pal_hib_init();
+#endif /* HIBERNATION */
+
+	/*
+	 * gPhysBase/Size only represent kernel-managed memory. These globals represent
+	 * the actual DRAM base address and size as reported by iBoot through the
+	 * device tree.
+	 */
+	unsigned long const *dram_base;
+	unsigned long const *dram_size;
+
+	if (SecureDTLookupEntry(NULL, "/chosen", &chosen) != kSuccess) {
+		panic("%s: Unable to find 'chosen' DT node", __FUNCTION__);
+	}
+
+	if (SecureDTGetProperty(chosen, "dram-base", (void const **)&dram_base, &dt_entry_size) != kSuccess) {
+		panic("%s: Unable to find 'dram-base' entry in the 'chosen' DT node", __FUNCTION__);
+	}
+
+	if (SecureDTGetProperty(chosen, "dram-size", (void const **)&dram_size, &dt_entry_size) != kSuccess) {
+		panic("%s: Unable to find 'dram-size' entry in the 'chosen' DT node", __FUNCTION__);
+	}
+
+	gDramBase = *dram_base;
+	gDramSize = *dram_size;
+	g0245d_mark(args, 1900, 0x00, 0xFF, 0xFF, "chosen dram-base/size done");
+
+	/*
+	 * Initialize the stack protector for all future calls
+	 * to C code. Since kernel_bootstrap() eventually
+	 * switches stack context without returning through this
+	 * function, we do not risk failing the check even though
+	 * we mutate the guard word during execution.
+	 */
+	g0245d_trace("v230 enter early_random");
+	__stack_chk_guard = (unsigned long)early_random();
+	/* Zero a byte of the protector to guard
+	 * against string vulnerabilities
+	 */
+	__stack_chk_guard &= ~(0xFFULL << 8);
+	g0245d_trace("v230 stack guard seeded");
+	g0245d_trace("v230 call machine_startup");
+	machine_startup(args);
+}
+
+/*
+ * Routine:        arm_init_cpu
+ * Function:
+ *    Runs on S2R resume (all CPUs) and SMP boot (non-boot CPUs only).
+ */
+
+void
+arm_init_cpu(
+	cpu_data_t      *cpu_data_ptr)
+{
+#if __ARM_PAN_AVAILABLE__
+	__builtin_arm_wsr("pan", 1);
+#endif
+
+#ifdef __arm64__
+	configure_timer_apple_regs();
+	configure_misc_apple_regs();
+#endif
+
+	cpu_data_ptr->cpu_flags &= ~SleepState;
+
+
+	machine_set_current_thread(cpu_data_ptr->cpu_active_thread);
+
+#if HIBERNATION
+	if ((cpu_data_ptr == &BootCpuData) && (gIOHibernateState == kIOHibernateStateWakingFromHibernate)) {
+		// the "normal" S2R code captures wake_abstime too early, so on a hibernation resume we fix it up here
+		extern uint64_t wake_abstime;
+		wake_abstime = gIOHibernateCurrentHeader->lastHibAbsTime;
+
+		// since the hw clock stops ticking across hibernation, we need to apply an offset;
+		// iBoot computes this offset for us and passes it via the hibernation header
+		extern uint64_t hwclock_conttime_offset;
+		hwclock_conttime_offset = gIOHibernateCurrentHeader->hwClockOffset;
+
+		// during hibernation, we captured the idle thread's state from inside the PPL context, so we have to
+		// fix up its preemption count
+		unsigned int expected_preemption_count = (gEnforcePlatformActionSafety ? 2 : 1);
+		if (get_preemption_level_for_thread(cpu_data_ptr->cpu_active_thread) !=
+		    expected_preemption_count) {
+			panic("unexpected preemption count %u on boot cpu thread (should be %u)",
+			    get_preemption_level_for_thread(cpu_data_ptr->cpu_active_thread),
+			    expected_preemption_count);
+		}
+		cpu_data_ptr->cpu_active_thread->machine.preemption_count--;
+	}
+#endif /* HIBERNATION */
+
+#if __arm64__
+	wfe_timeout_init();
+	pmap_clear_user_ttb();
+	flush_mmu_tlb();
+#endif
+
+	cpu_machine_idle_init(FALSE);
+
+	cpu_init();
+
+#ifdef  APPLETYPHOON
+	if ((cpus_defeatures & (0xF << 4 * cpu_data_ptr->cpu_number)) != 0) {
+		cpu_defeatures_set((cpus_defeatures >> 4 * cpu_data_ptr->cpu_number) & 0xF);
+	}
+#endif
+	/* Initialize the timebase before serial_init, as some serial
+	 * drivers use mach_absolute_time() to implement rate control
+	 */
+	cpu_timebase_init(FALSE);
+
+#if KPERF
+	/* kptimer_curcpu_up() must be called after cpu_timebase_init */
+	kptimer_curcpu_up();
+#endif /* KPERF */
+
+	if (cpu_data_ptr == &BootCpuData) {
+#if __arm64__ && __ARM_GLOBAL_SLEEP_BIT__
+		/*
+		 * Prevent CPUs from going into deep sleep until all
+		 * CPUs are ready to do so.
+		 */
+		arm64_stall_sleep = TRUE;
+#endif
+		serial_init();
+		PE_init_platform(TRUE, NULL);
+		commpage_update_timebase();
+	}
+	PE_init_cpu();
+
+	fiq_context_init(TRUE);
+	cpu_data_ptr->rtcPop = EndOfAllTime;
+	timer_resync_deadlines();
+
+	processor_t processor = PERCPU_GET_RELATIVE(processor, cpu_data, cpu_data_ptr);
+	bool should_kprintf = processor_should_kprintf(processor, true);
+
+#if DEVELOPMENT || DEBUG
+	PE_arm_debug_enable_trace(should_kprintf);
+#endif /* DEVELOPMENT || DEBUG */
+
+
+	if (should_kprintf) {
+		kprintf("arm_cpu_init(): cpu %d online\n", cpu_data_ptr->cpu_number);
+	}
+
+	if (cpu_data_ptr == &BootCpuData) {
+		if (kdebug_enable == 0) {
+			__kdebug_only uint64_t elapsed = kdebug_wake();
+			KDBG(IOKDBG_CODE(DBG_HIBERNATE, 15), mach_absolute_time() - elapsed);
+		}
+
+#if CONFIG_TELEMETRY
+		bootprofile_wake_from_sleep();
+#endif /* CONFIG_TELEMETRY */
+	}
+#if MONOTONIC && defined(__arm64__)
+	mt_wake_per_core();
+#endif /* MONOTONIC && defined(__arm64__) */
+
+#if defined(KERNEL_INTEGRITY_CTRR)
+	if (ctrr_cluster_locked[cpu_data_ptr->cpu_cluster_id] != CTRR_LOCKED) {
+		lck_spin_lock(&ctrr_cpu_start_lck);
+		ctrr_cluster_locked[cpu_data_ptr->cpu_cluster_id] = CTRR_LOCKED;
+		thread_wakeup(&ctrr_cluster_locked[cpu_data_ptr->cpu_cluster_id]);
+		lck_spin_unlock(&ctrr_cpu_start_lck);
+	}
+#endif
+
+
+	slave_main(NULL);
+}
+
+/*
+ * Routine:		arm_init_idle_cpu
+ * Function:	Resume from non-retention WFI.  Called from the reset vector.
+ */
+void __attribute__((noreturn))
+arm_init_idle_cpu(
+	cpu_data_t      *cpu_data_ptr)
+{
+#if __ARM_PAN_AVAILABLE__
+	__builtin_arm_wsr("pan", 1);
+#endif
+
+	machine_set_current_thread(cpu_data_ptr->cpu_active_thread);
+
+#if __arm64__
+	wfe_timeout_init();
+	pmap_clear_user_ttb();
+	flush_mmu_tlb();
+	/* Enable asynchronous exceptions */
+	__builtin_arm_wsr("DAIFClr", DAIFSC_ASYNCF);
+#endif
+
+#ifdef  APPLETYPHOON
+	if ((cpus_defeatures & (0xF << 4 * cpu_data_ptr->cpu_number)) != 0) {
+		cpu_defeatures_set((cpus_defeatures >> 4 * cpu_data_ptr->cpu_number) & 0xF);
+	}
+#endif
+
+	/*
+	 * Update the active debug object to reflect that debug registers have been reset.
+	 * This will force any thread with active debug state to resync the debug registers
+	 * if it returns to userspace on this CPU.
+	 */
+	if (cpu_data_ptr->cpu_user_debug != NULL) {
+		arm_debug_set(NULL);
+	}
+
+	fiq_context_init(FALSE);
+
+	cpu_idle_exit(TRUE);
+}
