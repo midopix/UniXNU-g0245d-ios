@@ -26,12 +26,18 @@ static void bp_copy(char *out, const char *in) {
   out[n] = 0;
 }
 static void bp_stage(struct bp_core *s, const char *text, unsigned now) {
-  if (s->frozen) return;
+  /* g0245d v485: 原来这里 `if (s->frozen) return;` —— 一旦冻结，面板就再也
+     收不到新 stage，变成一次性快照。stall 现在是 30s（不是早期版本以为的
+     2~3s），所以它在当前照片里并没有触发；但"记录端会永久闭嘴"这件事本身
+     就足以让判读失真，因此改成永远记录，新 stage 到达即视为有进展。 */
+  s->frozen = 0;
   struct bp_history *h = &s->history[s->history_count++ % BP_HISTORY];
   h->seconds = now; bp_copy(h->text, text); s->activity_at = now;
 }
 static void bp_char(struct bp_core *s, char c) {
-  if (s->frozen || c == '\r') return;
+  /* g0245d v485: 同样不再因为 frozen 丢掉控制台字符，否则冻结后的内核消息
+     永远看不到。 */
+  if (c == '\r') return;
   if (c == '\t') c = ' ';
   if (c != '\n' && (c < 32 || c > 126)) return;
   if (c == '\n' || s->log_col == BP_COLS-1) {
@@ -48,7 +54,9 @@ static void bp_char(struct bp_core *s, char c) {
 static unsigned bp_poll(struct bp_core *s, unsigned now,
                          unsigned long long reads, unsigned long long verified,
                          unsigned long long failures) {
-  if (s->frozen) return s->reason;
+  /* g0245d v485: 原来 `if (s->frozen) return s->reason;` 会让秒数停在冻结那一刻，
+     面板再也无法证明"机器还活着"。现在照常更新 seconds/activity，frozen 只作为
+     一次性的"曾经静默过"标记显示出来。 */
   s->seconds = now;
   if (reads != s->reads || verified != s->verified || failures != s->failures)
     s->activity_at = now;
