@@ -691,6 +691,34 @@ void boot_progress_bind(uintptr_t base,unsigned w,unsigned h,unsigned rb,unsigne
   }
   release();
 }
+
+// v477: G0245D's firmware framebuffer is not inside the kernel physmap, so
+// g0245d_fb_kva() returns 0.  The XNU text console nevertheless writes to the
+// pointer from boot_args->Video.v_baseAddr through the boot TTBR0 identity
+// window all the way to Stage 5.  Accept that exact pointer when the caller
+// explicitly opts in with boot-diag-fb=1 and the kit is not already owned.
+void boot_progress_bind_identity(uintptr_t base,unsigned w,unsigned h,unsigned rb,unsigned depth) {
+  if (!enabled || !take()) return;
+  ++bind_count;bind_base=base;bind_depth=depth;bind_result=1;
+  if (boot_progress_display_owned) { bind_result=2;release(); return; }
+  display.bound=0;
+  if (base != 0 && depth == 32 && w >= 720 && w <= 4096 &&
+      h >= 560 && h <= 4096 && rb >= w*4 && rb <= 65536 &&
+      base <= UINTPTR_MAX-(uint64_t)h*rb) {
+    display.frame=base;display.width=w;display.height=h;display.stride=rb;
+    display.scale=w>=2160 && h>=1400?3:(w>=1000?2:1);
+    memset(display.previous,0xff,sizeof(display.previous));
+    for(unsigned i=0;i<48;++i) display.previous[i][BP_COLS-1]=0;
+    display.bound=1;
+    bind_result=0;
+    if(!__atomic_load_n(&pulse.ready,__ATOMIC_ACQUIRE))
+      bp_panic_bind(&boot_progress_panic_vinfo,base,w,h,rb);
+    bp_clear(&display);
+    draw(seconds());
+  }
+  release();
+}
+
 void boot_progress_putc(char c) {
   // The kernel console sends every character here while this panel is active (serial_console.c
   // returns before its own mirror hook), so the USB console mirror is fed from this path too.
