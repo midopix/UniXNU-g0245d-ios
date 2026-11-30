@@ -397,10 +397,12 @@ static void draw(unsigned now) {
         vg_pmr=__builtin_arm_rsr64("ICC_PMR_EL1")&0xff;
         vg_grp=__builtin_arm_rsr64("ICC_IGRPEN1_EL1")&1;
       }
-      snprintf(b,sizeof(b),"GIC EL=%llu SRE=%llu PMR=%llx GRP1=%llu GICD=%08x irqE=%llu | phase=%u id=%u",
+      extern unsigned int g0245d_gicr_off,g0245d_gicr_waker,
+                          g0245d_gicr_isen,g0245d_gicr_igrp;
+      snprintf(b,sizeof(b),"GIC EL=%llu SRE=%llu PMR=%llx GRP1=%llu GICD=%08x irqE=%llu | R o=%x w=%x i=%x g=%x",
         vg_el,vg_sre,vg_pmr,vg_grp,(unsigned)g0245d_rb_gicd_ctlr,
         (unsigned long long)__atomic_load_n(&irq_entries,__ATOMIC_RELAXED),
-        armcpu_irq_phase,armcpu_irq_id);
+        g0245d_gicr_off,g0245d_gicr_waker,g0245d_gicr_isen,g0245d_gicr_igrp);
       line(37,b,0xffffff00);
     }
     if(&armcpu_smp_requested){
