@@ -624,6 +624,11 @@ int boot_progress_active(void) { return enabled != 0; }
 // framebuffer.  The old boot-diag-fb path could not distinguish "bound" from
 // "bind rejected" because bind_result is file-static.
 int boot_progress_bound(void) { return enabled && display.bound && display.frame != 0; }
+// v478: expose the bind result/count so the dashboard diagnostic row can say
+// exactly why a bind was rejected (0=accepted, 1=disabled, 2=already owned,
+// 3=no call yet).
+int boot_progress_bind_result(void) { return bind_result; }
+unsigned boot_progress_bind_count(void) { return bind_count; }
 int boot_progress_pulse_anchor(uintptr_t base,uint64_t bytes,unsigned w,unsigned h,unsigned rb) {
   int accepted=enabled && bp_pulse_register(&pulse,base,bytes,w,h,rb);
   if(accepted)bp_panic_bind(&boot_progress_panic_vinfo,base,w,h,rb);
@@ -659,7 +664,12 @@ void boot_progress_init(void) {
   unsigned opt=0;
   if (!PE_parse_boot_argn("boot-progress",&opt,sizeof(opt)) || (opt != 1 && opt != 2)) return;
   __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(boot_progress_frequency));
-  if (!boot_progress_frequency) return;
+  // v478: G0245D reports CNTFRQ_EL0=0.  g0245d_ms() already falls back to
+  // the board's 19.2 MHz counter here; without the same fallback this init
+  // returned early, enabled stayed 0 and every boot_progress_bind() was
+  // silently rejected (photos showed bind=1 drawn=0).
+  if (!boot_progress_frequency || boot_progress_frequency < 1000)
+    boot_progress_frequency = 19200000ull;
   boot_progress_epoch=ticks(); state.limit=120; state.stall=30;
   state.continuous=opt==2; enabled=opt;
   PE_parse_boot_argn("sheng-build-tag",build_tag,sizeof(build_tag));build_tag[sizeof(build_tag)-1]=0;
