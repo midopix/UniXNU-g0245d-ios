@@ -105,6 +105,21 @@ static unsigned pulse_worker_status,bind_count,bind_result=3,bind_depth;
 static uintptr_t bind_base;
 static uint64_t irq_entries,irq_entry_pc;
 static unsigned enabled, busy, started, last_draw = ~0U;
+/* v554 lf: stage 在抢记录器锁之前先写进这个无锁环。take() 是纯 try-lock，
+ * 抢不到就把整条 stage 丢掉（dropped++），而面板只在成功帧刷新 —— 所以
+ * "最后一条被丢" 是不可观测的。v553 的照片正是卡在这个盲区上。 */
+#define BP_LF 8
+static char lf_stage[BP_LF][BP_COLS];
+static unsigned lf_seq;
+static void lf_record(const char *text, unsigned now) {
+  unsigned i = __atomic_fetch_add(&lf_seq, 1, __ATOMIC_RELAXED);
+  snprintf(lf_stage[i % BP_LF], BP_COLS, "%us %.112s", now, text);
+}
+static const char *lf_last(unsigned back) {
+  unsigned n = __atomic_load_n(&lf_seq, __ATOMIC_RELAXED);
+  if (n <= back) return "";
+  return lf_stage[(n - 1 - back) % BP_LF];
+}
 uint64_t boot_progress_epoch, boot_progress_frequency;
 static uint64_t irq_count, thread_count;
 static uint64_t last_pc, last_psr, last_sp;
@@ -295,8 +310,11 @@ static void draw(unsigned now) {
   line(2,b,0xffffffff);
   snprintf(b,sizeof(b),"TCR=%llx TTBR0=%llx TTBR1=%llx SCTLR=%llx",tcr,ttbr0,ttbr1,sctlr); line(3,b,0xffffffff);
   snprintf(b,sizeof(b),"last IRQ PC=%llx PSR=%llx SP=%llx (sample, not a fault diagnosis)",last_pc,last_psr,last_sp); line(4,b,0xffffffff);
-  unsigned latest = visible->history_count ? (visible->history_count-1)%BP_HISTORY : 0;
-  snprintf(b,sizeof(b),"stage: %.106s",visible->history[latest].text); line(5,b,0xff00ffff);
+  /* v554 lf: 最后一格来自无锁环，被丢的 stage 也能看见；cache 行给出抢锁失败次数 */
+  { unsigned lf_n = __atomic_load_n(&lf_seq, __ATOMIC_RELAXED);
+    unsigned dr = __atomic_load_n(&state.dropped, __ATOMIC_RELAXED);
+    /* 只占 stage 行：行 6..15 是 history，别在这里画（会立刻被覆盖） */
+    snprintf(b,sizeof(b),"stage: %.92s | lf=%u dr=%u", lf_last(0), lf_n, dr); line(5,b,0xff00ffff); }
   if(!__atomic_exchange_n(&exit_lock,1,__ATOMIC_ACQUIRE)) {
     exit_snapshot=exit_records;
     __atomic_store_n(&exit_lock,0,__ATOMIC_RELEASE);
@@ -836,8 +854,11 @@ void boot_progress_putc(char c) {
   release();
 }
 void boot_progress_stage(const char *text) {
-  if (!enabled || !take()) return;
+  if (!enabled) return;
   unsigned now=seconds();
+  lf_record(text, now);            /* v554 lf: 先记，永不因抢锁失败而消失 */
+  if (!take()) return;
+  now=seconds();
   char stamped[BP_COLS], name[32]={0};
   if (started && !ml_at_interrupt_context()) {
     proc_selfname(name,sizeof(name));
