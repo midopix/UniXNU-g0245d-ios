@@ -828,7 +828,11 @@ void boot_progress_putc(char c) {
   if (!enabled || !take()) return;
   bp_char(&state,c);
   unsigned now=seconds();
-  if (c=='\n' && now!=last_draw) { last_draw=now; draw(now); }
+  /* v551: after 'started', draw() renders render_snapshot, which only the monitor
+     thread refreshes - and that thread sleeps on assert_wait_timeout(1s), i.e. forever
+     without a timer interrupt.  Copy the live state under the lock we already hold,
+     and stop throttling once a process exists (the whole boot happens inside second 6). */
+  if (c=='\n' && (now!=last_draw || nprocs>0)) { render_snapshot=state; last_draw=now; draw(now); }
   release();
 }
 void boot_progress_stage(const char *text) {
@@ -841,12 +845,11 @@ void boot_progress_stage(const char *text) {
     text=stamped;
   }
   bp_stage(&state,text,now);
-  /* g0245d v485: 原来只有 started==0 时才在 stage 里重绘；started 之后面板
-     完全依赖 IRQ 里的 boot_progress_poll()，而那个调用自 v283 起就不可达
-     （见 boot_progress_poll 的注释）。所以内核一旦停止往控制台打字，屏幕就
-     定格 —— v482/v483/v484 照片里的"硬锁"其实都是"没人再画了"。改为每条
-     stage 最多每秒重绘一次，观测不再依赖中断。 */
-  if (now != last_draw) { last_draw = now; draw(now); }
+  /* v551: same fix as boot_progress_putc - render the live state, and redraw every
+     stage once a process exists, otherwise a frame from before cloneproc freezes
+     on screen forever (v550 photo: procs=0, empty ring, idle=6s). */
+  render_snapshot=state;
+  if (now != last_draw || nprocs>0) { last_draw = now; draw(now); }
   release();
 }
 // sirius-spawn-log=1: one console line per exec and per exit, with the second, so a capture shows which jobs run, restart or get killed
@@ -863,7 +866,9 @@ void boot_progress_process_stage(int pid,const char *name,const char *text) {
   if(!strncmp(text,"exec process signature",22))census_note(name,0);
   snprintf(stamped,sizeof(stamped),"target pid=%d %.24s %.70s",pid,name,text);
   bp_stage(&state,stamped,now);
-  if (now != last_draw) { last_draw = now; draw(now); }
+  /* v551: live state + redraw every exec/exit stage once a process exists */
+  render_snapshot=state;
+  if (now != last_draw || nprocs>0) { last_draw = now; draw(now); }
   release();
 }
 void boot_progress_exit(int pid,const char *name,int status,unsigned ns,uint64_t code) {
