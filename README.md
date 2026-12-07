@@ -77,11 +77,13 @@ Two build-side notes that are easy to get wrong:
 | `REA-WORKFLOW.md` | REA reverse-engineering procedure and per-blob task cards |
 | `scripts/` | QFIL extraction and device inspection tools |
 
-Stage 1 selects `ArmDTPlatform`, `ArmCpu`, `SoftwareAES`, `XnuPrelink` and
-`DarwinBoot` only. No SM8550-specific component (ShengUfs, Adreno740,
-AdrenoMetal, DPU, GENI) covers MSM8996: the port needs `NativeUfs8996`,
-`Adreno530`, `Mdp5` and `BlspI2c` before the matching peripherals can be
-enabled. See [PORTING-PLAN.md](../PORTING-PLAN.md) for the stage schedule.
+`board.toml` selects `ArmDTPlatform`, `ArmCpu`, `XnuPrelink`, `DarwinBoot` and
+`NativeUfs8996`; storage is the only MSM8996 peripheral with an upstream build
+recipe so far. No SM8550-specific component (ShengUfs, Adreno740, AdrenoMetal,
+DPU, GENI) covers MSM8996, so `Adreno530`, `Mdp5` and `BlspI2c` still have to be
+written before display, GPU and the I2C peripherals can be enabled. That is why
+`display`, `gpu` and `input` remain `planned` in `porting.toml` while the
+firmware, memory, storage, packaging and diagnostics areas are `implemented`.
 
 Hardware facts come from the stock QFIL package (`G0245D_Gree_user_QFIL_images`):
 the board device tree (`board.dtb`), the boot image header, the UFS rawprogram
@@ -103,9 +105,9 @@ and updates to findings or evidence for changed code.
 Run from the UniXNU checkout:
 
 ```sh
-./unixnu defconfig g0245d_defconfig --device ../UniXNU-g0245d
-./unixnu status --device ../UniXNU-g0245d --json
-./unixnu build kernel --device ../UniXNU-g0245d
+./unixnu defconfig g0245d_defconfig --device ../UniXNU-g0245d-ios
+./unixnu status --device ../UniXNU-g0245d-ios --json
+./unixnu build kernel --device ../UniXNU-g0245d-ios
 ```
 
 `feeds.toml` pins `REQUIRED_SOC_COMMIT` until the SoC repository reaches a
@@ -132,19 +134,19 @@ python3 "$G0245D_BASE/UniXNU-runtime/scripts/linux/setup-toolchain.py"
 cd "$G0245D_BASE/UniXNU-runtime"
 ./unixnu defconfig g0245d_defconfig -D "$G0245D_BASE/ios-device" --os ios-16.5-20F66
 
-# 4. apply the board patches to the xnu work tree
-export XNU_WORK="$G0245D_BASE/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work"
-#    either the single consolidated patch ...
-git -C "$XNU_WORK" apply /path/to/UniXNU-g0245d-ios/patches/xnu/zzz900-CONSOLIDATED-v290.patch
-#    ... or the incremental scripts in order (each one is idempotent)
-for f in $(ls /path/to/UniXNU-g0245d-ios/scripts/linux/patch_v*.py | sort -V); do
-  python3 "$f" || { echo "failed: $f"; break; }
-done
-
-# 5. build + pack (the "FD: GOOD" line means success)
+# 4. build + pack (the "FD: GOOD" line means success)
 cd /path/to/UniXNU-g0245d-ios
-bash scripts/linux/auto-v212-pipeline.sh build v291
+bash scripts/linux/auto-v212-pipeline.sh build          # TAG optional; defaults to a timestamp
+bash scripts/linux/flash-boot.sh <boot.img> <expected-md5>   # md5 + serial self-check, boot partition only
 ```
+
+The board patch series is applied for you: `board.toml` sets
+`patch_series = ["device:patches/xnu/series"]`, and `unixnu build kernel` walks
+that list in order. Do not apply `patches/xnu/*.patch` by hand on the normal
+path — the `zzz900-CONSOLIDATED-v2xx.patch` and `g0245d-v384-consolidated.patch`
+snapshots are kept only to rebuild a specific historical version offline, and
+the per-version `scripts/linux/patch_v*.py` helpers likewise exist to reproduce
+one step in isolation.
 
 Two binary inputs are **not** redistributable and are therefore not in this
 repository; copy them into `$G0245D_BASE/assets/` (the pipeline picks them up

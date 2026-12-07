@@ -22,6 +22,7 @@ paths = [
   "configs/**",
   "dts/**",
   ".gitignore",
+  "local.toml.example",
   "README.md",
 ]
 inputs = [
@@ -41,6 +42,7 @@ procedure = [
   "Extracted board.dtb from boot.img and transcribed board facts into dts/ and porting.toml.",
 ]
 findings = [
+  "local.toml.example now names the -ios checkout and spells out the build contract that goes with an unpinned SoC feed: feeds.toml keeps REQUIRED_SOC_COMMIT until a reviewed commit lands, so local.modules.msm8996 is the supported override in the meantime. The sample also records the Ghidra path the firmware analysis workflow expects and the shared cache directory, which are the only two entries a fresh host has to edit.",
   "MSM8996 GICv3 uses #interrupt-cells = <3> (SM8550 uses 4): ArmCpu 3-cell path must be verified before enabling secondary CPUs.",
   "ShengUfs (UFS 3.x/4.x), Adreno740/AdrenoMetal (A7xx), DPU display and GENI serial do not cover MSM8996; new components are required (NativeUfs8996, Adreno530, Mdp5, BlspI2c).",
   "Stock kernel is Linux 3.18.20-perf (GCC 4.9, 2018-11-16) — a vendor CAF tree, not mainline; board.dtb is the authoritative hardware description.",
@@ -463,6 +465,8 @@ status = "implemented"
 components = []
 paths = [
   "scripts/package-g0245d-boot.py",
+  "docs/bringup/build-scripts/**",
+  "docs/bringup/*.sh",
   "board.toml",
 ]
 inputs = [
@@ -477,6 +481,7 @@ procedure = [
   "Pack the boot image; verify header, ramdisk_bytes and DTB round-trip; flash with fastboot.",
 ]
 findings = [
+  "The archived build wrappers under docs/bringup/build-scripts/ are the transcript of the v456-v520 packaging line (per-version run-*.sh around the unixnu payload and bootimg steps). They were de-sensitised to $HOME in the same pass and are kept for traceability only; the live entry point is scripts/linux/auto-v212-pipeline.sh.",
   "Boot chain on G0245D is LK-based (not UEFI): xbl.elf -> emmc_appsboot.mbn (aboot) -> boot.img. BootShim therefore replaces the boot.img kernel slot; aboot still parses the ANDROID! header, verifies the image (boot_verifier.c / VERIFIED_BOOT_SIG) and patches the DTB chosen/bootargs before jumping to the kernel entry.",
   "aboot DTB strings confirm it supports appended-DTB boot.img variants and moves/resizes the dtb buffer, so the BootShim image can carry a DTB for the UEFI stage.",
   "Stock boot.img kernel slot is gzip(ARM64 Image) + FDT appended with no gap: gzip stream 8399161 B decompresses to a 26375904 B Image (text_offset 0x80000 — CORRECTED from the earlier 0x0 note; image_size 0x1b88000, magic 'ARMd', code0 0x91005a4d), immediately followed by a 341047 B FDT byte-identical to the standalone board.dtb. Real kernel text sits at 0x80008000+0x80000=0x80088000, clear of the appended-DTB region 0x80000100-0x800536F7. The appended-DTB path is therefore already proven on this aboot: UniXNU packs gzip(BootShim+FD)+DTB the same way.",
@@ -496,7 +501,6 @@ limits = [
   "SILICIUM_UEFI.fd in this build is a PLACEHOLDER (0x300000 bytes, marked G0245D-PLACEHOLDER-UEFI-FD-V0). A real firmware volume needs the Mu-Silicium EDK2 framework (not fetchable in this sandbox), nasm (missing on PATH) and the msm8996 NativeUfs8996/Adreno530/Mdp5/BlspI2c components (upstream not yet written); build it on a full Linux/macOS host then re-run package-g0245d-boot.py.",
 ]
 next_action = [
-  "Current device step: confirm v367 executes, then use the ESR/FAR/PC/x0/x1 evidence to identify the post-switch EL1 data abort before selecting a kernel fix.",
   "Current device step: confirm v367 executes, then use the ESR/FAR/PC/x0/x1 evidence to identify the post-switch EL1 data abort before selecting a kernel fix.",
 ]
 evidence = [
@@ -518,6 +522,12 @@ paths = [
   "scripts/read-*.py",
   "scripts/linux/patch_v*.py",
   "scripts/linux/flash-boot.sh",
+  "scripts/linux/*.sh",
+  "scripts/linux/pipelines/**",
+  "scripts/linux/check-*.py",
+  "scripts/linux/fix_*.py",
+  "scripts/desensitize.py",
+  "kits/**",
   "porting.toml",
 ]
 inputs = [
@@ -531,6 +541,7 @@ procedure = [
   "Add the firmware log exporter; capture QR logs; then persistent capture after storage works.",
 ]
 findings = [
+  "The v386-v406 diagnostic helpers, the pipelines/ flash-and-watchdog scripts and the host-side guards (scripts/desensitize.py, scripts/linux/check-public-safety.py) are the reproducible form of these probes: build-host paths now read $HOME and the device serial reads $G0245D_SERIAL, so the same tree runs unchanged on another machine. desensitize.py is pattern-only and idempotent; check-public-safety.py ignores 16-digit all-identical runs, which were a false positive on a quoted NULL read-back.",
   "v366 photos (2026-11-25): after flash, trace ring showed v356 post and repeated v357 s9, followed by v329 panic msg / Kernel data abort / v328 ec 37; heartbeat advanced. This proves the newer kernel executed and passed the prior pmap/TLBI switch blocker before hitting a new EL1 DABORT. v367 (boot MD5 6b21b112fb20d35a56fc7a5f43479971) was flashed successfully on 2026-11-25, but fresh post-boot display evidence is pending.",
   "The applied XNU osfmk/arm/machine_routines_apple.c defines configure_timer_apple_regs(), configure_misc_apple_boot_args() and configure_misc_apple_regs() as empty functions. An Apple-specific register trap is not established; wfe_timeout_configure() and wfe_timeout_init() in osfmk/arm64/machine_routines.c remain active candidates.",
   "The v212 diagnostic-only patch is applied and its kernel finished compiling on 2026-11-20 (kernel.macho sha256 870dd404469d7a643d6d686edd78dffaf42a227f1817e8ec58cb650962c404ee); the payload was rebuilt (24 MiB) and verified to contain that kernel. No boot image was packed: linux/ios-pipeline.py aborted at its staged-kernel readback (FileNotFoundError on payload/stage/EFI/UniXNU/Payloads/kernel.macho), so v212 has not been flashed. Its sequential checkpoints are 1660 before configure_timer_apple_regs(), 1680 after it, 1700 after wfe_timeout_configure(), 1720 after wfe_timeout_init(), 1740 after configure_misc_apple_boot_args(), and 1760 after configure_misc_apple_regs(). These execute between existing raw 1500 and raw 1520; raw 1480 remains the later arm_vm_init() entry boundary. No v212 boot or fault location is verified yet.",

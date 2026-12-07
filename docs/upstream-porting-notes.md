@@ -60,7 +60,7 @@
 - sheng 侧：`defconfig` 开 `CONFIG_XNU_NATIVE_UFS=y` + 内核参数 `native-ufs-root=1`。
 - 我们是 `NativeUfs8996` 经 `CONFIG_XNU_EXTRA_LD_ARCHIVES` 的 `force_load` 链入，
   **开关名不一定同名**，需核对本仓 `g0245d_defconfig` 与组件 recipe；改完必须
-  `./unixnu defconfig g0245d_defconfig -D ../UniXNU-g0245d` 重生成 `.config`。
+  `./unixnu defconfig g0245d_defconfig -D ../UniXNU-g0245d-ios` 重生成 `.config`。
 - 构建/校验：`defconfig` → `./unixnu status --json -D ...` → `./unixnu build kernel -D ...`。
 
 ---

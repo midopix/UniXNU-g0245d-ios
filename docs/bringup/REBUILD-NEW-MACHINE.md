@@ -51,5 +51,5 @@ bash $BASE/setup/docs/bringup/bootstrap-new-machine.sh   # BASE 需先 export
 ## 本机（WSL Ubuntu-26.04, $HOME）与本仓库的对应关系
 
 - runtime 实际路径 `$HOME/UniXNU-runtime`，构建输出 `$HOME/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/`
-- 镜像产物 `$HOME/g0245d-auto/auto/<ver>/`，最终复制到 Windows `D:\G0245D\auto\<ver>\`
-- 已刷版本状态以 `D:\G0245D\auto-flash\state.json` + `flash-status.py` 为权威
+- 镜像产物 `$HOME/g0245d-auto/auto/<ver>/`，最终复制到 Windows `$G0245D_OUT/auto/<ver>/`
+- 已刷版本状态以 `$G0245D_OUT/auto-flash/state.json` + `flash-status.py` 为权威

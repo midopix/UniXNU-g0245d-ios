@@ -25,7 +25,7 @@ export UNIXNU_UEFI=$HOME/g0245d-clean/Mu-Silicium
 build_one() {
   local MODE=$1 VER=$2
   echo "=== edit_board.py $MODE ==="
-  python3 /mnt/c/Users/Admin/WorkBuddy/2026-11-28-18-27-04/edit_board.py "$MODE"
+  python3 "$(dirname "$0")/edit_board.py" "$MODE"
   local OUT=$HOME/g0245d-auto/auto/$VER
   rm -rf "$OUT"; mkdir -p "$OUT"
   echo "=== payload $VER ==="

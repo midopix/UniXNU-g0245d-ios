@@ -136,7 +136,7 @@ volumes.
 `[payload] tools = true` (https://unixnu.com/zh/porting/log-capture) stops twice:
 
 ```
-$ ./unixnu payload --device ../UniXNU-g0245d --uefi ../uefi-g0245d
+$ ./unixnu payload --device ../UniXNU-g0245d-ios --uefi ../uefi-g0245d
 unixnu: kernel not found: .../kernel/kernel.macho; run "unixnu build kernel" or pass --kernel FILE
 $ ... --kernel out/ipsw/21H461/kernelcache.decompressed --unique-chip-id 0123456789ABCDEF
 unixnu: arm-io needs a non-zero base: an exported register lies below 16 MiB

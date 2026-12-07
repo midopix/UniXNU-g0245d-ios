@@ -45,7 +45,7 @@ mkdir -p "$SDIR"
 cp "$BASE/UniXNU-g0245d-ios/docs/bringup/build-scripts/"*.sh "$SDIR/" 2>/dev/null || true
 cp "$BASE/UniXNU-g0245d-ios/docs/bringup/build-scripts/edit_board.py" "$SDIR/" 2>/dev/null || true
 for f in "$SDIR"/*.sh "$SDIR"/*.py; do
-  [ -f "$f" ] && sed -i "s#$HOME#$BASE#g; s#/mnt/c/Users/Admin/WorkBuddy/2026-11-28-18-27-04#$SDIR#g" "$f"
+  [ -f "$f" ] && sed -i "s#$HOME#$BASE#g" "$f"
 done
 
 echo "== done =="
