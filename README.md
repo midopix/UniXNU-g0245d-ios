@@ -29,6 +29,39 @@ config for the payload/boot partitioning. Full prelink is not qualified for the
 20F66 restore yet. Keep the iPadOS 17 line in the separate
 `midopix/UniXNU-g0245d` repository if it is needed again.
 
+## Status as of v672 (2026-12-07)
+
+Work is past the halfway point of the official staging schedule. Stages 1-4
+are complete and stage 5 (kernel entry through platform expert) runs to the
+end of `bsd_init`: the matching thread configures the platform expert, GICv3
+and the vector timer deliver interrupts with EOI, XNU's own `uuid`/SHA-1 and
+AES paths are covered by stubs where corecrypto is absent, `pseudo_inits`
+walks to completion, `devfs`/`IOMedia` mount, and mockfs serves a 4096-byte
+read of the `/sbin/launchd` Mach-O from the in-memory disk.
+
+The current blocker is the first user-space exec: `PID 1 exec of /sbin/launchd`
+fails while copying the scratch page, and the resulting kernel abort reports
+`far=0x1000` with `ESR_EC=0x25` (data abort, translation fault). A separate
+fault at `far=0x83401000` / `esr=0x96000145` traced back to the framebuffer
+carveout: the range matches the G0345D board byte for byte, but `no-map`
+means `arm_vm_init` never maps it once TTBR0 is replaced, so early screen
+writes only ever worked through ABL's identity mapping.
+
+Two build-side notes that are easy to get wrong:
+
+- The payload volume is **clamped to 24 MiB** inside the build script. The
+  58 MiB in `board.toml` belongs to the prelinked-kernel route (55.9 MB
+  cannot be stripped); this line builds with `--skip-prelink` and a 13.7 MB
+  payload, and 58 MiB would extend from 0x81000000 to 0x84a00000 and
+  overwrite the 0x83401000 framebuffer. Removing the clamp means switching
+  routes, not raising the number.
+- Incremental rebuilds are on by default (`REBUILD_INCREMENTAL=1`). Instead
+  of re-checking-out a baseline tree and re-applying the full snapshot --
+  which refreshed every mtime and re-ran clang's front end over all 857
+  objects -- the script reverts the previous extra patch and applies the new
+  one on the tree that last built. A three-file change drops from 18 minutes
+  to about 30 seconds.
+
 ## Structure
 
 | Path | Contents |
