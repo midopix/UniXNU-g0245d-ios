@@ -12,7 +12,7 @@
 # 本版只加观测（不改逻辑）：在 mbinit 的 7 个关键点插 boot_progress_stage，
 # 面板历史 10 行足够把"最后停在哪一步"留在屏幕上。
 set -o pipefail
-XW=/home/myth/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work
+XW=$HOME/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work
 PKG=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/G0245D-xnu-bringup/artifacts/xnu-work-v501
 OUT=/home/myth/g0245d-auto/auto/v502
 
@@ -60,7 +60,7 @@ grep -c 'v502 mbi' "$XW/bsd/kern/uipc_mbuf.c" || { echo PATCH_NO_V502; exit 1; }
 echo "=== 1) build via the v501 package script (VERSION/OUT overridden) ==="
 G0245D_VER=v502 \
 G0245D_OUT="$OUT" \
-G0245D_UX=/home/myth/g0245d-clean/UniXNU-runtime \
+G0245D_UX=$HOME/g0245d-clean/UniXNU-runtime \
 G0245D_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios \
 G0245D_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common \
 bash "$PKG/build_v501_env.sh"
@@ -69,7 +69,7 @@ echo "build rc=$RC"
 [ "$RC" -eq 0 ] || exit 1
 
 echo "=== 2) gate: the seven mbinit stage strings must be in the kernel ==="
-K=/home/myth/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/kernel/kernel.macho
+K=$HOME/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/kernel/kernel.macho
 fail=0
 for t in 'v502 mbi enter' 'v502 mbi table ok' 'v502 mbi slab ok' 'v502 mbi pages ok' \
          'v502 mbi pop in' 'v502 mbi pop ok' 'v502 mbi done'; do

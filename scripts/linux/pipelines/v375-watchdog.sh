@@ -4,7 +4,7 @@
 # the user only has to reboot the phone into fastboot; everything else is auto.
 set -o pipefail
 OUT=${V375_OUT:?V375_OUT required}
-FB=/home/myth/.workbuddy/binaries/gitlocal/bin/fastboot
+FB=$HOME/.workbuddy/binaries/gitlocal/bin/fastboot
 mkdir -p "$OUT"
 LOG="$OUT/watchdog.log"
 exec >>"$LOG" 2>&1

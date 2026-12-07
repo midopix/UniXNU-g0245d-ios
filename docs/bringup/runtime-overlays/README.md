@@ -1,8 +1,8 @@
-# Runtime overlays — local fixes in /home/myth/UniXNU-runtime
+# Runtime overlays — local fixes in $HOME/g0245d-clean/UniXNU-runtime
 
 These are patches of local modifications we made to the UniXNU runtime tree
-(`/home/myth/UniXNU-runtime`, a clone of UniXNU/UniXNU). The runtime repo has
-no push access (it is the upstream), so the fixes are recorded here.
+(`$HOME/g0245d-clean/UniXNU-runtime`, a clone of UniXNU/UniXNU). The runtime
+repo has no push access (it is the upstream), so the fixes are recorded here.
 
 Apply with `git apply <patch>` from the runtime tree root.
 
@@ -49,6 +49,34 @@ and keep the kernel intact (v414-era fix).
 ## components-toml-nativeufs8996-output-path.patch
 NativeUfs8996 component output dir rename
 `build/nativeufs8996` → `build/native-ufs-8996` (v413-era fix).
+
+## linux-build-compat.patch
+The three fixes without which `./unixnu build kernel` cannot finish on a Linux
+host (`scripts/linux/prepare-xnu.py` rewrites the XNU tools, `unixnu` drives
+them):
+
+1. **`O_EXLOCK` → `flock(2)`** in `SETUP/json_compilation_db/json_compilation_db.c`.
+   `O_EXLOCK` is BSD-only and absent from glibc; dropping it outright makes
+   parallel make interleave and corrupt `compile_commands.json`, so the
+   exclusive-lock semantics are preserved with `flock(dstfd, LOCK_EX)`.
+2. **`records` mode** in `prepare-xnu.py` plus its call from `kernel.py`.
+   The bootstrap pass leaves `compile_commands.json`; the archive builders
+   replay single compile records, so `records` writes the six
+   `.o.json` / `.cpo.json` files (`IOPlatformExpert.cpo.json`, `startup.o.json`,
+   `kern_exec.o.json`, `bsd_init.o.json`, `vfs_conf.o.json`,
+   `prng_random.o.json`) from the database. `command` strings are split with
+   `shlex.split` into `arguments`, and records without `-o` get
+   `-o <basename>.o` appended.
+3. **Board kit retention** in `components.py`. The board's own kit
+   (`board.toml` `[board].kit = "g0245d"`) lives in this repository and is not
+   a catalog component; `tree.py` links it as `tree/kits/g0245d`, so the
+   resolver has to keep it or `build-boot-progress.py` loses `kits/g0245d/`.
+
+Result on this tree: `./unixnu build kernel` links
+`mach.development.bcm2837.unstripped`, and
+`./unixnu build prelink --ipsw <20F66>` produces a 55,984,128-byte
+`kernel/kernel.macho`
+(sha256 `de100ca01f151edced3cf4150435cd38c07bdcdd3a5f005543f66f81cc7f9106`).
 
 ## Probe images produced with these overlays (not committed, 56 MB each)
 

@@ -18,10 +18,10 @@ export V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
 export V365_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
 export V429_OUT=/home/myth/g0245d-auto/auto/v456bp
 export G0245D_LAUNCHD=/home/myth/g0245d-assets/ios-16.5-20F66/sbin/launchd
-export UNIXNU_TOOLCHAIN="${UNIXNU_TOOLCHAIN:-/home/myth/WorkBuddy/2026-11-18-16-21-42/G0245D/workspace/tmp/unixnu-toolchain}"
-export PATH="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin:$UNIXNU_TOOLCHAIN/bin:/home/myth/.workbuddy/binaries/gitlocal/bin:/home/myth/.workbuddy/binaries/python/envs/default/bin:$PATH"
-export BISON_PKGDATADIR="${BISON_PKGDATADIR:-/home/myth/.workbuddy/binaries/gitlocal/root/usr/share/bison}"
-export M4="${M4:-/home/myth/.workbuddy/binaries/gitlocal/root/usr/bin/m4}"
+export UNIXNU_TOOLCHAIN="${UNIXNU_TOOLCHAIN:-$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain}"
+export PATH="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin:$UNIXNU_TOOLCHAIN/bin:$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/python/envs/default/bin:$PATH"
+export BISON_PKGDATADIR="${BISON_PKGDATADIR:-$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison}"
+export M4="${M4:-$HOME/.workbuddy/binaries/gitlocal/root/usr/bin/m4}"
 # ---- THE FIX: the legacy kernel build script reads this env var directly ----
 export XNU_BOOT_PROGRESS=1
 UX=$V365_BASE/UniXNU-runtime; O=$UX/out/g0245d/ios-16.5-20F66/g0245d

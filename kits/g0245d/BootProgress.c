@@ -25,6 +25,20 @@ extern int proc_selfpid(void);
 #include "BootProgressDisplay.h"
 #include "BootProgressPulse.h"
 #include "BootProgressLifecycle.h"
+/* Bring-up diagnostics referenced by this kit and the UFS driver. The defining
+ * XNU patch is not in the current board patch series; provide inert storage and
+ * no-op hooks so the archive link stays complete. */
+unsigned int g0245d_rb_gicd_ctlr, g0245d_gicr_off, g0245d_gicr_waker,
+             g0245d_gicr_isen, g0245d_gicr_igrp, g0245d_setpop_count;
+void g0245d_gic_probe2(unsigned int *wk, unsigned int *ds, unsigned int *ds2,
+                       unsigned int *pd, unsigned int *i0, unsigned int *i1,
+                       unsigned int *iw, unsigned int *iar) {
+  if (wk) *wk = 0; if (ds) *ds = 0; if (ds2) *ds2 = 0; if (pd) *pd = 0;
+  if (i0) *i0 = 0; if (i1) *i1 = 0; if (iw) *iw = 0; if (iar) *iar = 0x3ffu;
+}
+void g0245d_trace(const char *label) { (void)label; }
+void g0245d_trace_u(const char *label, unsigned int value) { (void)label; (void)value; }
+void (*arm64_platform_sleep_hook)(unsigned int) = 0;
 static struct bp_exits exit_records,exit_snapshot;
 static unsigned exit_lock,exit_dropped;
 // Every process name that was exec'd, with its starts, its exits and the second of its first start. The exit records keep only failed exits,

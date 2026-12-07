@@ -24,7 +24,7 @@ W = os.environ.get("XNU_WORK")
 if not W:
     sys.exit("patch_v376: set XNU_WORK")
 IMG = Path(os.environ.get("G0245D_V376_ROOT_IMG",
-    "/mnt/d/G0245D/assets/n4kroot-v2.img"))
+    "$G0245D_OUT/assets/n4kroot-v2.img"))
 EXPECT_IMG = "822a15ef9dbb6ae2fb86c037d0336442bc60415d1da50424f5446a41b09731d1"
 EXPECT_L = "4c61512d19b9a55a6ddad27e23b88fc5008fbf77d0c0b5e6bdd7c7d90cef3e06"
 EXPECT_D = "a453aa234fc9bd440dc4e55bd2e18f9a7eb2bc3fd7ef319d8714a664bc55bf5c"

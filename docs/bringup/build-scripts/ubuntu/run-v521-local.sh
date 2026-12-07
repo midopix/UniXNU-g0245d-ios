@@ -4,10 +4,10 @@
 # 本版把 ast done 探针改成带 __builtin_return_address(0) 的 LR，直接显示调用者地址，
 # 用 kernel.macho 符号表反查是谁在循环。保留 v520 的 AST 绕过逻辑。
 set -o pipefail
-XW=/home/myth/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work
+XW=$HOME/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work
 PKG=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/G0245D-xnu-bringup/artifacts/xnu-work-v501
 OUT=/home/myth/g0245d-auto/auto/v521
-PY=/home/myth/.workbuddy/binaries/python/envs/default/bin/python3
+PY=$HOME/.workbuddy/binaries/python/envs/default/bin/python3
 
 echo "=== 0) replace ast-done probe with LR-tagged probe (idempotent) ==="
 "$PY" - "$XW/osfmk/arm/machine_routines_common.c" <<'PYEOF'
@@ -41,7 +41,7 @@ PYEOF
 echo "=== 1) build ==="
 G0245D_VER=v521 \
 G0245D_OUT="$OUT" \
-G0245D_UX=/home/myth/g0245d-clean/UniXNU-runtime \
+G0245D_UX=$HOME/g0245d-clean/UniXNU-runtime \
 G0245D_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios \
 G0245D_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common \
 bash "$PKG/build_v501_env.sh"
@@ -50,7 +50,7 @@ echo "build rc=$RC"
 [ "$RC" -eq 0 ] || exit 1
 
 echo "=== 2) gate ==="
-K=/home/myth/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/kernel/kernel.macho
+K=$HOME/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/kernel/kernel.macho
 N=$(strings "$K" | grep -cF 'v521 en lr=' || true)
 echo "  gate [$N] v521 en lr="
 [ "$N" -gt 0 ] || { echo GATE_FAILED_V521; exit 1; }

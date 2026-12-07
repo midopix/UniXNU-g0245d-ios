@@ -11,19 +11,19 @@ export V365_BASE=/home/myth
 export V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
 export V365_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
 export V429_OUT=/home/myth/g0245d-auto/auto/v473
-export UNIXNU_TOOLCHAIN=/home/myth/WorkBuddy/2026-11-18-16-21-42/G0245D/workspace/tmp/unixnu-toolchain
-export PATH="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin:$UNIXNU_TOOLCHAIN/bin:/home/myth/.workbuddy/binaries/gitlocal/bin:/home/myth/.workbuddy/binaries/python/envs/default/bin:$PATH"
-export BISON_PKGDATADIR=/home/myth/.workbuddy/binaries/gitlocal/root/usr/share/bison
-export M4=/home/myth/.workbuddy/binaries/gitlocal/root/usr/bin/m4
+export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain
+export PATH="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin:$UNIXNU_TOOLCHAIN/bin:$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/python/envs/default/bin:$PATH"
+export BISON_PKGDATADIR=$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison
+export M4=$HOME/.workbuddy/binaries/gitlocal/root/usr/bin/m4
 export XNU_BOOT_PROGRESS=1
-UX=/home/myth/WorkBuddy/2026-11-18-16-21-42/G0245D/src/unixnu-g0245d/unixnu-src
+UX=$HOME/WorkBuddy/G0245D/src/unixnu-g0245d/unixnu-src
 O=$UX/out/g0245d/ios-16.5-20F66/g0245d
 OBJ=$O/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837
 mkdir -p "$V429_OUT"; cd "$UX" || exit 1
 UK=$OBJ/mach.development.bcm2837.unstripped
 K=$O/kernel/kernel.macho
 P=$O/payload/payload.img
-MC=/home/myth/.workbuddy/binaries/gitlocal/bin/mcopy
+MC=$HOME/.workbuddy/binaries/gitlocal/bin/mcopy
 
 echo "=== 0) force recompile touched .o (v471 patch + DASH), KEEP OBJ tree ==="
 # NEVER rm -rf OBJ: unixnu skips the component/boot-progress prepare steps when
@@ -73,7 +73,7 @@ rm -f /tmp/chk-dash.toml
 grep -c 'entry' /tmp/chk-dash.toml
 
 echo "=== 7) pack ==="
-python3 "$V365_DEV/tools/pack_fd.py" --base /home/myth/g0245d-clean/assets/stock-boot-trimmed.img --fd /home/myth/g0245d-clean/assets/GOOD-fd-bootshim-v195.bin --ramdisk "$P" --out "$V429_OUT/boot.img" >"$V429_OUT/pack.log" 2>&1 || { echo PACK_FAILED; tail -20 "$V429_OUT/pack.log"; exit 1; }
+python3 "$V365_DEV/tools/pack_fd.py" --base $HOME/g0245d-clean/assets/stock-boot-trimmed.img --fd $HOME/g0245d-clean/assets/GOOD-fd-bootshim-v195.bin --ramdisk "$P" --out "$V429_OUT/boot.img" >"$V429_OUT/pack.log" 2>&1 || { echo PACK_FAILED; tail -20 "$V429_OUT/pack.log"; exit 1; }
 cp "$K" "$V429_OUT/kernel.macho"; cp "$P" "$V429_OUT/payload.img"
 (cd "$V429_OUT" && md5sum boot.img kernel.macho payload.img > MD5.txt)
 echo "BUILD_DONE v473 boot.img md5=$(md5sum "$V429_OUT/boot.img" | cut -d' ' -f1) FAT_kernel=$KSZ"

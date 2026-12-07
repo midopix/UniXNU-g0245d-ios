@@ -3,7 +3,7 @@
 # shim 目录同时提供 clang(→系统) 与 strip(→cctools)，置于 PATH 最前。
 set -e
 SHIM=/tmp/g0245d-strip-bin
-TC=/home/myth/WorkBuddy/2026-11-18-16-21-42/G0245D/workspace/tmp/unixnu-toolchain/CommandLineTools/usr/bin
+TC=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain/CommandLineTools/usr/bin
 rm -rf "$SHIM"; mkdir -p "$SHIM"
 ln -sf "$TC/strip" "$SHIM/strip"
 ln -sf /usr/bin/clang "$SHIM/clang"
@@ -15,12 +15,12 @@ K0=/home/myth/g0245d-auto/auto/v456bp/kernel.macho
 cp "$K0" /tmp/strip-test.macho
 strip /tmp/strip-test.macho && echo "STRIP_TEST_OK size=$(stat -c%s /tmp/strip-test.macho)"
 
-export UNIXNU_TOOLCHAIN=/home/myth/WorkBuddy/2026-11-18-16-21-42/G0245D/workspace/tmp/unixnu-toolchain
+export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain
 V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
 V365_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
 O=/home/myth/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d
 cd /home/myth/UniXNU-runtime
-export UNIXNU_UEFI=/home/myth/g0245d-clean/Mu-Silicium
+export UNIXNU_UEFI=$HOME/g0245d-clean/Mu-Silicium
 
 build_one() {
   local MODE=$1 VER=$2
@@ -51,8 +51,8 @@ build_one() {
   echo "=== pack $VER ==="
   python3 "$V365_DEV/tools/pack_fd.py" --base "$V365_DEV/assets/stock-boot-trimmed.img" --fd "$V365_DEV/assets/GOOD-fd-bootshim-v195.bin" --ramdisk "$O/payload/payload.img" --out "$OUT/boot.img" >"$OUT/pack.log" 2>&1
   (cd "$OUT" && md5sum boot.img > MD5.txt && cat MD5.txt)
-  mkdir -p "/mnt/d/G0245D/auto/$VER"
-  cp "$OUT"/* "/mnt/d/G0245D/auto/$VER/"
+  mkdir -p "$G0245D_OUT/auto/$VER"
+  cp "$OUT"/* "$G0245D_OUT/auto/$VER/"
   echo "DONE $VER"
 }
 

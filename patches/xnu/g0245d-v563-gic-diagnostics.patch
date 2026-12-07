@@ -1,0 +1,189 @@
+--- a/pexpert/arm/pe_fiq.c
++++ b/pexpert/arm/pe_fiq.c
+@@ -242,85 +242,85 @@
+ 	__builtin_arm_isb(ISB_SY);
+ #endif
+ }
+-/* g0245d v501: redistributor forensics.  Caller must have IRQs masked.
+- *
+- *   wk  GICR_WAKER            bit1 ProcessorSleep, bit2 ChildrenAsleep
+- *   pd  GICR_ISPENDR0         is the vtimer PPI 27 pending at all?
+- *   ds  GICD_CTLR.DS read from NS
+- *   ds2 GICD_CTLR.DS after NS tries to set it
+- *   i0  GICR_ISENABLER0 on entry
+- *   i1  ... after NS clears the known-good SGI 1 enable
+- *   iw  ... after NS enables PPI 27 again
+- *   iar ICC_IAR1_EL1 right after a correctly encoded self-SGI 1
+- */
++/* g0245d v563: NS-safe late enable and non-consuming diagnostics.
++ * IGROUPR0 can be RAZ/WI for NS when DS=0.  It does not identify Group 0.
++ * Leave DS, group assignment and Group-0 CPU-interface state untouched.
++ * Only sleh_irq may acknowledge/deactivate a real interrupt. */
++unsigned int g0245d_v563_n, g0245d_v563_phase, g0245d_v563_ready;
++unsigned int g0245d_v563_en0, g0245d_v563_en1, g0245d_v563_pd,
++    g0245d_v563_active, g0245d_v563_waker, g0245d_v563_ctl,
++    g0245d_v563_igrp, g0245d_v563_hp = 0x3ffu;
++unsigned int g0245d_v563_sgi_sent, g0245d_v563_skip,
++    g0245d_v563_mpidr, g0245d_v563_rd_aff;
++
+ void
+-g0245d_gic_probe2(unsigned int *wk, unsigned int *ds, unsigned int *ds2,
+-    unsigned int *pd, unsigned int *i0, unsigned int *i1,
+-    unsigned int *iw, unsigned int *iar)
+-{
+-	unsigned int ctl, n, en;
+-
+-	*wk = *ds = *ds2 = *pd = *i0 = *i1 = *iw = 0;
+-	*iar = 0x3ffu;
+-	if (g0245d_gicr_pe == 0) {
++g0245d_gic_probe_v563(unsigned int inject_sgi)
++{
++	uint64_t mp, typer, sgi;
++	unsigned int aff, aff0;
++	vm_offset_t rd = g0245d_gicr_pe;
++
++	g0245d_v563_n++;
++	g0245d_v563_phase = 1u;
++	g0245d_v563_ready = 0u;
++	if (rd == 0) {
++		g0245d_v563_skip = 1u; /* GIC init has not selected an RD yet. */
+ 		return;
+ 	}
+-
++	mp = __builtin_arm_rsr64("MPIDR_EL1");
++	aff = (unsigned int)((mp & 0xffffffULL) |
++	    (((mp >> 32) & 0xffULL) << 24));
++	g0245d_v563_mpidr = aff;
++	typer = _gic_read64(rd + GICR_TYPER);
++	g0245d_v563_rd_aff = (unsigned int)(typer >> 32);
++	if (aff != g0245d_v563_rd_aff) {
++		g0245d_v563_skip = 2u; /* Never write another PE's redistributor. */
++		return;
++	}
++	g0245d_v563_ready = 1u;
++	g0245d_v563_skip = 0u;
+ 	__asm__ volatile("dsb sy" ::: "memory");
+-
+-	*wk = _gic_read32(g0245d_gicr_pe + GICR_WAKER);
+-	*pd = _gic_read32(g0245d_gicr_pe + GICR_ISENABLER0 + 0x100u);
+-
+-	ctl = gicd_read32(GICD_CTLR);
+-	*ds = (ctl >> 6) & 1u;
+-	gicd_write32(GICD_CTLR, ctl | (1u << 6));
+-	for (n = 0; n < 100000u; n++) {
+-		if ((gicd_read32(GICD_CTLR) & GICD_CTLR_RWP) == 0u) {
+-			break;
+-		}
+-	}
+-	*ds2 = (gicd_read32(GICD_CTLR) >> 6) & 1u;
+-
+-	en = _gic_read32(g0245d_gicr_pe + GICR_ISENABLER0);
+-	*i0 = en;
+-
+-	/* Can NS clear an enable it is not supposed to own? */
+-	_gic_write32(g0245d_gicr_pe + GICR_ISENABLER0 + 0x80u,
+-	    1u << G0245D_IPI_SGI);
++	g0245d_v563_phase = 2u;
++	g0245d_v563_en0 = _gic_read32(rd + GICR_ISENABLER0);
++	g0245d_v563_waker = _gic_read32(rd + GICR_WAKER);
++	g0245d_v563_igrp = _gic_read32(rd + GICR_IGROUPR0);
++	g0245d_v563_ctl = gicd_read32(GICD_CTLR);
++
++	/* ISENABLER0 is W1S: keep both sources enabled, never clear PPI27. */
++	_gic_write32(rd + GICR_ISENABLER0,
++	    (1u << G0245D_VTIMER_INTID) | (1u << G0245D_IPI_SGI));
+ 	__asm__ volatile("dsb sy" ::: "memory");
+-	*i1 = _gic_read32(g0245d_gicr_pe + GICR_ISENABLER0);
+-
+-	/* Put it back exactly as we found it. */
+-	_gic_write32(g0245d_gicr_pe + GICR_ISENABLER0, en);
++	g0245d_v563_en1 = _gic_read32(rd + GICR_ISENABLER0);
++	g0245d_v563_phase = 3u;
++
++	/* Send at most once, after a previous read-only/sampling pass.
++	 * RSS/RS is not assumed: Aff0>=16 is reported instead of aliased. */
++	if (inject_sgi && !g0245d_v563_sgi_sent) {
++		aff0 = (unsigned int)(mp & 0xffULL);
++		if (aff0 >= 16u) {
++			g0245d_v563_skip = 3u;
++		} else if ((g0245d_v563_en1 & (1u << G0245D_IPI_SGI)) == 0u) {
++			g0245d_v563_skip = 4u;
++		} else {
++			/* [55:48] Aff3, [39:32] Aff2, [27:24] INTID,
++			 * [23:16] Aff1, [15:0] TargetList. IRM=0, RS=0. */
++			sgi = (((mp >> 32) & 0xffULL) << 48) |
++			    (((mp >> 16) & 0xffULL) << 32) |
++			    ((uint64_t)G0245D_IPI_SGI << 24) |
++			    (((mp >> 8) & 0xffULL) << 16) | (1ULL << aff0);
++			g0245d_v563_phase = 4u;
++			__asm__ volatile("dsb ishst" ::: "memory");
++			__builtin_arm_wsr64("ICC_SGI1R_EL1", sgi);
++			__builtin_arm_isb(ISB_SY);
++			g0245d_v563_sgi_sent = 1u;
++		}
++	}
+ 	__asm__ volatile("dsb sy" ::: "memory");
+-
+-	/* And can NS enable the vtimer PPI? */
+-	_gic_write32(g0245d_gicr_pe + GICR_ISENABLER0,
+-	    en | (1u << G0245D_VTIMER_INTID));
+-	__asm__ volatile("dsb sy" ::: "memory");
+-	*iw = _gic_read32(g0245d_gicr_pe + GICR_ISENABLER0);
+-	_gic_write32(g0245d_gicr_pe + GICR_ISENABLER0 + 0x80u,
+-	    (1u << G0245D_VTIMER_INTID));
+-	__asm__ volatile("dsb sy" ::: "memory");
+-
+-	{
+-		unsigned long long mp = __builtin_arm_rsr64("MPIDR_EL1");
+-		unsigned long long sgi, a;
+-
+-		/* ICC_SGI1R_EL1: [15:0] target list, [23:16] Aff1,
+-		 * [39:32] Aff2, [47:44] Aff3, [55:48] INTID. */
+-		sgi = (1ULL << 48) |
+-		    (1ULL << (mp & 0xfULL)) |
+-		    (((mp >> 8) & 0xffULL) << 16) |
+-		    (((mp >> 32) & 0xffULL) << 32);
+-		__builtin_arm_wsr64("ICC_SGI1R_EL1", sgi);
+-		__asm__ volatile("isb" ::: "memory");
+-		a = __builtin_arm_rsr64("ICC_IAR1_EL1");
+-		*iar = (unsigned int)(a & 0xffffffULL);
+-		if (*iar < 1020u) {
+-			__builtin_arm_wsr64("ICC_EOIR1_EL1", a);
+-		}
+-	}
++	g0245d_v563_pd = _gic_read32(rd + GICR_ISENABLER0 + 0x100u);
++	g0245d_v563_active = _gic_read32(rd + GICR_ISENABLER0 + 0x200u);
++	g0245d_v563_hp =
++	    (unsigned int)(__builtin_arm_rsr64("ICC_HPPIR1_EL1") & 0xffffffu);
++	g0245d_v563_phase = 5u;
+ }
+ 
+ #elif defined(G0245D_GICV2)
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1906,6 +1906,8 @@
+ }
+ 
+ unsigned int g0245d_irq_count;	/* g0245d v285: every IAR read */
++/* v563: valid INTID branch counts, independent of aggregate entry samples. */
++unsigned int g0245d_v563_timer_irq, g0245d_v563_sgi_irq;
+ 
+ void
+ #define G0245D_IRQ_DISPATCH 1	/* g0245d v283 */
+@@ -1962,6 +1964,7 @@
+ 		}
+ 		sleh_interrupt_handler_prologue(state, dbgtype);
+ 		if (intid == G0245D_VTIMER_INTID) {
++			__atomic_fetch_add(&g0245d_v563_timer_irq, 1u, __ATOMIC_RELAXED);
+ 			cdp->cpu_decrementer = -1;	/* Large */
+ 			rtclock_intr(TRUE);
+ 			/* g0245d v288: THE FIX -- kebab EOIs here and we
+@@ -1980,6 +1983,8 @@
+ 				}
+ 			}
+ 		} else if (intid < 16) {
++			if (intid == 1u)
++				__atomic_fetch_add(&g0245d_v563_sgi_irq, 1u, __ATOMIC_RELAXED);
+ 			__builtin_arm_wsr64("ICC_EOIR1_EL1", iar);
+ 			__builtin_arm_isb(0xF);	/* ISB SY */
+ 			cpu_signal_handler();

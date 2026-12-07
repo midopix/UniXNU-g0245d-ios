@@ -18,7 +18,7 @@ set -o pipefail
 SELF=$(cd "$(dirname "$0")" && pwd)
 DEV=${G0245D_DEV:-$(cd "$SELF/../../../.." && pwd)}
 PKG=${G0245D_PKG:-$( { cd "$DEV/../G0245D-xnu-bringup/artifacts/xnu-work-v550" 2>/dev/null || cd "$DEV/../G0245D-xnu-bringup/artifacts/xnu-work-v531"; } && pwd )}
-UX=${G0245D_UX:-/home/myth/g0245d-clean/UniXNU-runtime}
+UX=${G0245D_UX:-$HOME/g0245d-clean/UniXNU-runtime}
 XW=${G0245D_XW:-$UX/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work}
 OUT=${G0245D_OUT:-$HOME/g0245d-auto/auto/v551}
 KIT=$DEV/kits/g0245d/BootProgress.c

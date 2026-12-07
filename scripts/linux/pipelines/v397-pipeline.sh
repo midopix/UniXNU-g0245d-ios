@@ -6,10 +6,10 @@
 set -o pipefail
 : "${V365_BASE:?}"; : "${V365_DEV:?}"; : "${V365_SOC:?}"; : "${V397_OUT:?}"
 [ -n "$V365_ENV" ] && source "$V365_ENV"
-export PATH="/home/myth/.workbuddy/binaries/gitlocal/bin:/home/myth/.workbuddy/binaries/python/envs/default/bin:$PATH"
-export BISON_PKGDATADIR="${BISON_PKGDATADIR:-/home/myth/.workbuddy/binaries/gitlocal/root/usr/share/bison}"
-export M4="${M4:-/home/myth/.workbuddy/binaries/gitlocal/root/usr/bin/m4}"
-export UNIXNU_TOOLCHAIN="${UNIXNU_TOOLCHAIN:-/home/myth/WorkBuddy/2026-11-18-16-21-42/G0245D/workspace/tmp/unixnu-toolchain}"
+export PATH="$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/python/envs/default/bin:$PATH"
+export BISON_PKGDATADIR="${BISON_PKGDATADIR:-$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison}"
+export M4="${M4:-$HOME/.workbuddy/binaries/gitlocal/root/usr/bin/m4}"
+export UNIXNU_TOOLCHAIN="${UNIXNU_TOOLCHAIN:-$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain}"
 UX=$V365_BASE/UniXNU-runtime; O=$UX/out/g0245d/ios-16.5-20F66/g0245d; W=$O/tree/.cache/xnu-work
 mkdir -p "$V397_OUT"; cd "$UX" || exit 1
 

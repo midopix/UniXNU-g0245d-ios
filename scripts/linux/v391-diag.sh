@@ -2,7 +2,7 @@
 # v391 diag: verify UIC command register offsets and DME_LINKSTARTUP opcode
 # against the CAF 3.18 reference tree.
 set -u
-SOC=/home/myth/g0245d-clean/UniXNU-msm8996-common
+SOC=$HOME/g0245d-clean/UniXNU-msm8996-common
 echo "== candidate ufshci headers =="
 find $SOC -iname '*ufshci*' -o -iname '*ufs*reg*' 2>/dev/null | head -10
 echo

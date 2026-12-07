@@ -2,7 +2,7 @@
 # v401 flash watchdog: wait for a non-empty MD5, then only flash 'boot'.
 # Idempotent; product guard; refuses to flash a mismatched image.
 OUT=${V401_OUT:?V401_OUT required}
-FB=/home/myth/.workbuddy/binaries/gitlocal/bin/fastboot
+FB=$HOME/.workbuddy/binaries/gitlocal/bin/fastboot
 [ -x "$FB" ] || FB=fastboot
 mkdir -p "$OUT"
 IMG="$OUT/boot.img"

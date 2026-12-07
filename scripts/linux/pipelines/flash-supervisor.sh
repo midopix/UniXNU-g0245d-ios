@@ -3,7 +3,7 @@
 # newest staged version under $AUTO and flashes it (boot only) the
 # moment a healthy fastboot device appears.  Every fastboot call is
 # wrapped in timeout so a wedged device can never block this loop.
-FB=/home/myth/.workbuddy/binaries/gitlocal/bin/fastboot
+FB=$HOME/.workbuddy/binaries/gitlocal/bin/fastboot
 SERIAL=S002170002517
 AUTO=/home/myth/g0245d-auto/auto
 DONE_MARK="$AUTO/.supervisor-flashed"

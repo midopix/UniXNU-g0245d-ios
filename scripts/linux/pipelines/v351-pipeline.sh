@@ -1,16 +1,16 @@
 #!/bin/bash
 # g0245d v351: read the fatal map switch from a photo (trace ring, not status row).
 set -o pipefail
-source /home/myth/WorkBuddy/2026-11-18-16-21-42/G0245D/env.sh
-export BISON_PKGDATADIR=/home/myth/.workbuddy/binaries/gitlocal/root/usr/share/bison
-export M4=/home/myth/.workbuddy/binaries/gitlocal/root/usr/bin/m4
-BASE=/home/myth/g0245d-clean
+source $HOME/WorkBuddy/G0245D/env.sh
+export BISON_PKGDATADIR=$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison
+export M4=$HOME/.workbuddy/binaries/gitlocal/root/usr/bin/m4
+BASE=$HOME/g0245d-clean
 UX=$BASE/UniXNU-runtime
 DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
 OUT=/home/myth/g0245d-auto/auto/v351
-SOC=/home/myth/WorkBuddy/2026-11-18-16-21-42/G0245D/local-src/device/UniXNU-msm8996-common
-FB=/home/myth/.workbuddy/binaries/gitlocal/bin/fastboot
-NM=/home/myth/.workbuddy/binaries/gitlocal/bin/llvm-nm
+SOC=$HOME/WorkBuddy/G0245D/local-src/device/UniXNU-msm8996-common
+FB=$HOME/.workbuddy/binaries/gitlocal/bin/fastboot
+NM=$HOME/.workbuddy/binaries/gitlocal/bin/llvm-nm
 O=$UX/out/g0245d/ios-16.5-20F66/g0245d
 mkdir -p "$OUT"
 cd "$UX" || exit 1

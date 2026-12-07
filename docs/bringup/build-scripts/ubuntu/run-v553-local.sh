@@ -28,10 +28,10 @@ set -o pipefail
 SELF=$(cd "$(dirname "$0")" && pwd)
 DEV=${G0245D_DEV:-$(cd "$SELF/../../../.." && pwd)}
 PKG=${G0245D_PKG:-$( { cd "$DEV/../G0245D-xnu-bringup/artifacts/xnu-work-v553" 2>/dev/null || cd "$DEV/../G0245D-xnu-bringup/artifacts/xnu-work-v550"; } && pwd )}
-UX=${G0245D_UX:-/home/myth/g0245d-clean/UniXNU-runtime}
+UX=${G0245D_UX:-$HOME/g0245d-clean/UniXNU-runtime}
 XW=${G0245D_XW:-$UX/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work}
 OUT=${G0245D_OUT:-$HOME/g0245d-auto/auto/v553}
-PY=/home/myth/.workbuddy/binaries/python/envs/default/bin/python3
+PY=$HOME/.workbuddy/binaries/python/envs/default/bin/python3
 [ -d "$XW" ]  || { echo "NO_XW $XW"; exit 1; }
 [ -d "$PKG" ] || { echo "NO_PKG $PKG"; exit 1; }
 

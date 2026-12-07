@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -u
-TC=/home/myth/WorkBuddy/2026-11-18-16-21-42/G0245D/workspace/tmp/unixnu-toolchain
+TC=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain
 K=/home/myth/g0245d-auto/auto/v388/kernel.macho
 A=/home/myth/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/kernel/kernel.macho
 echo "== mtimes =="
