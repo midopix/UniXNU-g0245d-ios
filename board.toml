@@ -59,10 +59,18 @@ archives = [
 config = "g0245d"
 dsc = "Platforms/Gree/g0245dPkg/g0245d.dsc"
 fd = "Build/g0245dPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
-packages = ["{uefi}", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}"]
+packages = ["{uefi}", "{uefi}/Platforms/Gree", "{uefi}/Common/Mu", "{uefi}/Common/Mu_OEM_Sample",
+            "{uefi}/Mu_Basecore", "{uefi}/Silicium-ACPI", "{uefi}/Silicium-ACPI/Platforms/Qualcomm",
+            "{uefi}/Silicium-ACPI/Silicon/Qualcomm", "{uefi}/Silicon/Silicium", "{uefi}/Silicon/Qualcomm",
+            "{uefi}/Binaries", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}"]
 
 [firmware.defines]
-DEVICE_MODEL = "g0245d"
+# Mirrors what Mu-Silicium's own build_uefi.py -d g0245d -m 0 passes
+# (ENABLE_SECUREBOOT, FD_BASE/SIZE/BLOCKS, DEVICE_MODEL). FD_* are computed by
+# the firmware step from [uefi_fd]; an empty ENABLE_SECUREBOOT reaches the
+# sources as "-D ENABLE_SECUREBOOT=" and breaks every "#if ENABLE_SECUREBOOT".
+ENABLE_SECUREBOOT = "0"
+DEVICE_MODEL = "0"
 
 [payload]
 volume = "G0245D"
@@ -105,6 +113,10 @@ unique_chip_id = "required"
 root_match_volume_uuid = "97A3EB1A-5218-4936-BC85-9574EC2C8CC9"
 
 [bootimg]
+# The pack step (and `unixnu release`) resolve [bootimg] dtb against the tree.
+# devicetree.compile_hardware writes the FDT at <work>/device-tree/hardware.dtb,
+# one level above <work>/tree, hence the "..".
+dtb = "../device-tree/hardware.dtb"
 # cont_splash_region, verbatim from the stock DTS:
 #   cont_splash_mem@83401000 { reg = <0x00 0x83401000 0x00 0x23ff000>; }
 # The stock ABL leaves the ft8716 panel framebuffer here; the stage 1
