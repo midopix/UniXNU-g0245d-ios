@@ -1,8 +1,8 @@
 #!/bin/bash
 # 一键刷 boot 分区（通用）：环境自检 → 校验 md5 → 校验序列号 → 只刷 boot → 重启
 # 用法:
-#   bash linux/flash-boot.sh --check                              # 只做环境自检 + 探测设备
-#   bash linux/flash-boot.sh <img> <期望md5> [序列号]              # 自检通过后刷入
+#   bash scripts/linux/flash-boot.sh --check                       # 只做环境自检 + 探测设备
+#   bash scripts/linux/flash-boot.sh <img> <期望md5> [序列号]       # 自检通过后刷入
 # 铁律：只刷 boot；原厂 aboot/xbl/rpm/tz/system/userdata 一律不动。
 set -euo pipefail
 

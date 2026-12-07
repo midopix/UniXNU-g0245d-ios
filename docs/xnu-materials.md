@@ -57,4 +57,4 @@ bash scripts/linux/build-xnu-kernel.sh --check
 
 Its checks resolve paths the way the CLI actually writes them (`out/feeds/`,
 `out/ipsw/<build>/kernelcache*`), because an earlier version looked under
-`UniXNU-g0245d/refer/` and reported materials as missing after they had been fetched.
+`UniXNU-g0245d-ios/refer/` and reported materials as missing after they had been fetched.

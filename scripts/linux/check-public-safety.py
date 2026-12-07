@@ -15,6 +15,9 @@ import sys
 SERIAL_RE = re.compile(r"\bS[0-9]{12}\b")
 # 个人 home 下的绝对路径（/home/<用户名>/ 形式）
 HOME_PATH_RE = re.compile(r"/home/[a-z][a-z0-9_-]+/[A-Za-z]")
+# WSL 挂载的 Windows 用户目录（/mnt/c/Users/<用户名>/ 形式）；`<user>`、`...`
+# 这类占位写法不算泄漏
+WIN_HOME_RE = re.compile(r"/mnt/[a-z]/Users/(?![<.])[^/\s\"'`$]+/")
 # 18 位纯数字 chip-id
 CHIP_RE = re.compile(r"\b[0-9]{16}\b")
 TEXT_EXT = {".sh", ".py", ".md", ".toml", ".txt", ".c", ".h", ".s",
@@ -47,6 +50,8 @@ def check(root):
                 issues.append((rel, "疑似设备序列号 S+12位数字"))
             if HOME_PATH_RE.search(text):
                 issues.append((rel, "个人绝对路径 /home/<user>/..."))
+            if WIN_HOME_RE.search(text):
+                issues.append((rel, "Windows 用户目录 /mnt/<drive>/Users/<user>/..."))
             # chip-id: 只在本仓示例值形态下报，避免误伤正常数字；
             # 全 0 / 全同一个数字（如日志里的 0000000000000000）不是 chip-id
             for m in CHIP_RE.finditer(text):

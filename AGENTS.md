@@ -30,10 +30,10 @@ Keep GPU votes and signed ZAP firmware inputs with the board. Inspect
 Run from the UniXNU checkout:
 
 ```sh
-./unixnu defconfig g0245d_defconfig --device ../UniXNU-g0245d
-./unixnu status --device ../UniXNU-g0245d --json
-./unixnu tree --device ../UniXNU-g0245d
-./unixnu build kernel --device ../UniXNU-g0245d
+./unixnu defconfig g0245d_defconfig --device ../UniXNU-g0245d-ios
+./unixnu status --device ../UniXNU-g0245d-ios --json
+./unixnu tree --device ../UniXNU-g0245d-ios
+./unixnu build kernel --device ../UniXNU-g0245d-ios
 ```
 
 Use the README for firmware and payload inputs. Run existing checks

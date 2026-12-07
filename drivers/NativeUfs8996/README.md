@@ -21,7 +21,7 @@ ufshc: ufshc@624000 {
 
 The SoC dtsi ships every peripheral disabled. `devicetree.py` only exports
 nodes that carry `unixnu,adt-name` **and** pass `enabled()`, so the board DTS
-must override the status. `UniXNU-g0245d/dts/g0245d.dts` does that:
+must override the status. `UniXNU-g0245d-ios/dts/g0245d.dts` does that:
 
 ```
 &ufshc { status = "okay"; };
@@ -81,12 +81,12 @@ The volatile globals (`ufs8996_step`, `ufs8996_ver`, `ufs8996_cap`,
 
 Registered in `unixnu-src/components.toml` as `NativeUfs8996`
 (`build-arm-driver.py NativeUfs8996` -> `libNativeUfs8996.a`). Already
-enabled in `UniXNU-g0245d/board.toml` (`[components].include` and the full
+enabled in `UniXNU-g0245d-ios/board.toml` (`[components].include` and the full
 `[kernel].archives` list) and force-loaded into `kernel.macho` through
 `CONFIG_XNU_EXTRA_LD_ARCHIVES` in `configs/g0245d_defconfig`.
 
 After any defconfig edit, re-run
-`./unixnu defconfig g0245d_defconfig -D ../UniXNU-g0245d` — `build kernel`
+`./unixnu defconfig g0245d_defconfig -D ../UniXNU-g0245d-ios` — `build kernel`
 reads the cached `out/.../.config` and will otherwise silently keep the old
 flags (this previously produced a "archive built but not linked" false
 success). Verify with `linkarchives` (`-force_load` entries) and
