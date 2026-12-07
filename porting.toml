@@ -223,6 +223,7 @@ procedure = [
   "Interim path for bring-up: CONFIG_XNU_SOURCE_MOCKFS=y gives the kernel an in-memory root (patch_v289 mdevadd, rd=md0), so mount root and PID1 exec can be exercised before any storage driver exists.",
 ]
 findings = [
+  "NativeUfs8996 is board-local source rather than a catalog entry: no MSM8996 UFS transport is registered in UniXNU's components.toml. The id stays in [components].include because the build depends on it, not because it is published upstream: configs/g0245d_defconfig force-loads build/native-ufs-8996/libNativeUfs8996.a and the bsd_init probes call ufs8996_ver / ufs8996_uic_* directly, so dropping the archive fails the link with symbol(s) not found. Registering the transport upstream is what would turn this into an ordinary component.",
   "2026-11-24 device observation: devfs_kernel_mount returns 0 and bsd_init completes (v303 mc vfs ret 0 -> v300 dkm km ret 0 -> v300 post devfs -> siginit / utaskbootstrap / mountroot_post_hook done -> v248 bsd init done).",
   "mdevstrategy serves a 4096-byte read at blkoff 0 from the mockfs memory disk (v312 devid 0 / count 4096 / bufmap ok / mdflags 1 / v313 read virt / v314 biodone ok).",
   "Correction to an earlier entry in this file: PID1 exec of /sbin/launchd does NOT return 0. Probe v329 reports v329 pan i 2 with v329 pan err 8 and the expanded message 'Process 1 exec of /sbin/launchd failed, errno 8', i.e. ENOEXEC after the third attempt. The earlier 'v318 execve ret 0' line came from a different call site and was misread.",
