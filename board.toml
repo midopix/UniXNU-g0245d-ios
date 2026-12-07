@@ -46,6 +46,10 @@ archives = [
   "component:DarwinBoot",
   "component:NativeUfs8996",
   "build-boot-progress.py",
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "build-libpthread-kernel.py",
+  "build-mockfs-fixture.py",
 ]
 
 [firmware]

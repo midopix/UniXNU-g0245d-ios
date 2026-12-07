@@ -10,11 +10,11 @@ export V429_OUT=$HOME/g0245d-auto/auto/v457prb
 export PATH=$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/python/envs/default/bin:/usr/bin:/bin
 # payload.py uses UNIXNU_TOOLCHAIN to pick the cctools strip (GNU strip rejects Mach-O);
 # PATH stays gitlocal-first so the probe renderer compiles with system clang 21.
-export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/2026-11-18-16-21-42/G0245D/workspace/tmp/unixnu-toolchain
+export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain
 export BISON_PKGDATADIR=$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison
 export M4=$HOME/.workbuddy/binaries/gitlocal/root/usr/bin/m4
 export UNIXNU_UEFI=$HOME/uefi-min
-UX=$HOME/WorkBuddy/2026-11-18-16-21-42/G0245D/src/unixnu-g0245d/unixnu-src
+UX=$HOME/WorkBuddy/G0245D/src/unixnu-g0245d/unixnu-src
 O=$UX/out/g0245d/ios-16.5-20F66/g0245d
 mkdir -p "$V429_OUT"; cd "$UX" || exit 1
 

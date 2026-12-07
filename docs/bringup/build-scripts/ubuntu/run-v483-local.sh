@@ -24,12 +24,12 @@ export V365_BASE=$HOME
 export V365_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
 export V365_SOC=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
 export V429_OUT=$HOME/g0245d-auto/auto/v483
-export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/2026-11-18-16-21-42/G0245D/workspace/tmp/unixnu-toolchain
+export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain
 export PATH="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin:$UNIXNU_TOOLCHAIN/bin:$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/python/envs/default/bin:$PATH"
 export BISON_PKGDATADIR=$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison
 export M4=$HOME/.workbuddy/binaries/gitlocal/root/usr/bin/m4
 export XNU_BOOT_PROGRESS=1
-UX=$HOME/WorkBuddy/2026-11-18-16-21-42/G0245D/src/unixnu-g0245d/unixnu-src
+UX=$HOME/WorkBuddy/G0245D/src/unixnu-g0245d/unixnu-src
 O=$UX/out/g0245d/ios-16.5-20F66/g0245d
 OBJ=$O/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837
 mkdir -p "$V429_OUT"; cd "$UX" || exit 1

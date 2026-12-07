@@ -1,0 +1,158 @@
+diff --git a/scripts/linux/prepare-xnu.py b/scripts/linux/prepare-xnu.py
+index efef7a6..cf55833 100755
+--- a/scripts/linux/prepare-xnu.py
++++ b/scripts/linux/prepare-xnu.py
+@@ -87,6 +87,23 @@ def rewrite_sources():
+         tool.write_text(text)
+         info('patched SETUP/kextsymboltool/kextsymboltool.c: lseek() on /dev/null is not a write error')
+ 
++    # SETUP/json_compilation_db uses O_EXLOCK, a BSD-only open(2) flag absent from glibc.
++    # Preserve its exclusive-lock semantics with flock(2); without a lock parallel make
++    # corrupts the JSON compilation database.
++    tool = XNU / 'SETUP/json_compilation_db/json_compilation_db.c'
++    if tool.is_file():
++        text = tool.read_text()
++        if '| O_EXLOCK' in text:
++            text = text.replace('| O_EXLOCK', '')
++            text = text.replace('#include <sys/fcntl.h>',
++                                '#include <sys/fcntl.h>\n#include <sys/file.h>', 1)
++            anchor = '\tif (dstfd < 0) {\n\t\terr(EX_NOINPUT, "open(%s)", json_output);\n\t}\n'
++            assert anchor in text, 'open() error block not found'
++            lock = '\tif (flock(dstfd, LOCK_EX) < 0) {\n\t\terr(EX_UNAVAILABLE, "flock(%s)", json_output);\n\t}\n'
++            text = text.replace(anchor, anchor + lock, 1)
++            tool.write_text(text)
++            info('patched SETUP/json_compilation_db/json_compilation_db.c: flock() replaces O_EXLOCK')
++
+     (FAKEROOT / 'usr/include').mkdir(parents=True, exist_ok=True)
+     shutil.copyfile(HERE / 'TargetConditionals.h', FAKEROOT / 'usr/include/TargetConditionals.h')
+ 
+@@ -103,6 +120,72 @@ def fetch(directory, url, commit, *paths):
+         subprocess.run(['git', *map(str, command)], check=True)
+ 
+ 
++def emit_compile_record():
++    """Materialise the per-object compile records the archive builders replay.
++
++    macOS/Xcode writes one <name>.o.json next to each compiled object. The Linux
++    XNU helper instead appends every invocation into a single compile_commands.json
++    using a `command` string. The builders want a single record with an `arguments`
++    array, so split out each entry and write the per-object file.
++    """
++    import json, shlex
++    obj = ROOT / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837'
++    db = obj / 'compile_commands.json'
++    if not db.is_file():
++        return
++    # The helper appends one JSON array per invocation; concurrent writes can leave
++    # several adjacent arrays. Decode a stream of documents.
++    text = db.read_text()
++    decoder = json.JSONDecoder()
++    entries, pos = [], 0
++    while pos < len(text):
++        while pos < len(text) and text[pos].isspace():
++            pos += 1
++        if pos >= len(text):
++            break
++        part, end = decoder.raw_decode(text, pos)
++        entries.extend(part if isinstance(part, list) else [part])
++        pos = end
++
++    # Map source basename -> output record path. Covers all recipes in scripts/.
++    wanted = {
++        'IOPlatformExpert.cpp': 'iokit/DEVELOPMENT/IOPlatformExpert.cpo.json',
++        'startup.c': 'osfmk/DEVELOPMENT/startup.o.json',
++        'kern_exec.c': 'bsd/DEVELOPMENT/kern_exec.o.json',
++        'bsd_init.c': 'bsd/DEVELOPMENT/bsd_init.o.json',
++        'vfs_conf.c': 'bsd/DEVELOPMENT/vfs_conf.o.json',
++        'prng_random.c': 'osfmk/DEVELOPMENT/prng_random.o.json',
++    }
++    found = {}
++    for entry in entries:
++        src = Path(entry.get('file', '')).name
++        if src in wanted and src not in found:
++            found[src] = entry
++    for src, relative in wanted.items():
++        dest = obj / relative
++        entry = found.get(src)
++        if entry is None:
++            if not dest.is_file():
++                info(f'compile record missing for {src}')
++            continue
++        if dest.is_file():
++            continue
++        argv = shlex.split(entry['command'])
++        # XNU's make drives output via the implicit target name, so the compile
++        # record has no "-o". Xcode (macOS) records always include it, and the
++        # archive builders rewrite "-o <path>" to redirect output into build/.
++        # Materialise the implicit -o so that rewrite can work on Linux too.
++        if '-o' not in argv:
++            src_name = Path(entry['file']).name
++            out_name = src_name.rsplit('.', 1)[0] + ('.cpo' if src_name.endswith('.cpp') else '.o')
++            argv = argv + ['-o', out_name]
++        record = {'directory': entry['directory'], 'file': entry['file'],
++                  'arguments': argv}
++        dest.parent.mkdir(parents=True, exist_ok=True)
++        dest.write_text(json.dumps(record))
++        info(f'wrote {relative} from the XNU compile database')
++
++
+ def build_cc_kext():
+     # The profile half of compiler-rt's cc_kext recipe (cmake/Modules/CompilerRTDarwinUtils.cmake: PROFILE_SOURCES,
+     # -mkernel, KERNEL_USE). The builtins half is left out: the kernel link needs none of it. KERNEL_USE selects the
+@@ -136,5 +219,7 @@ if __name__ == '__main__':
+         rewrite_sources()
+     elif mode == 'libs':
+         build_cc_kext()
++    elif mode == 'records':
++        emit_compile_record()
+     else:
+-        sys.exit('usage: prepare-xnu.py source|libs')
++        sys.exit('usage: prepare-xnu.py source|libs|records')
+diff --git a/scripts/unixnu/components.py b/scripts/unixnu/components.py
+index ece8fc2..156cb14 100644
+--- a/scripts/unixnu/components.py
++++ b/scripts/unixnu/components.py
+@@ -100,9 +100,18 @@ def resolve(ctx, modules):
+     from .feeds import Module
+     ctx.component_specs = selected(ctx, modules)
+     entries = catalog(ctx)
++    # The board's own kit (board.toml [board].kit) lives in the device repository
++    # and is not a catalog component. tree.py links it into tree/kits/<kit>, so
++    # retain it here; otherwise build-boot-progress.py loses kits/<kit>/.
++    board_kit = ctx.board.get('board', {}).get('kit')
+     result = {key: value for key, value in modules.items()
+               if key[0] in ('refer', 'patch', 'package', 'script') or
+-              (value.origin == 'local (--local-module)' and key[1] not in entries)}
++              (value.origin == 'local (--local-module)' and key[1] not in entries) or
++              (board_kit and key == ('kit', board_kit))}
++    if board_kit and ('kit', board_kit) not in result:
++        kit_path = ctx.device / 'kits' / board_kit
++        if kit_path.is_dir() and any(kit_path.iterdir()):
++            result[('kit', board_kit)] = Module('kit', board_kit, kit_path, 'device')
+     for spec in ctx.component_specs:
+         identifier, kind = spec['id'], spec['kind']
+         key = (kind, identifier)
+diff --git a/scripts/unixnu/kernel.py b/scripts/unixnu/kernel.py
+index 8c74739..c15cdad 100644
+--- a/scripts/unixnu/kernel.py
++++ b/scripts/unixnu/kernel.py
+@@ -6,6 +6,7 @@ import platform
+ import shlex
+ import shutil
+ import struct
++import sys
+ import tempfile
+ from pathlib import Path
+ 
+@@ -284,6 +285,11 @@ def build(ctx, modules):
+         run(['python3', ctx.tree / 'scripts/prepare-storage-headers.py'], cwd=ctx.tree, env=env,
+             log_file=ctx.logs / 'storage-headers.log')
+     config = ctx.need_config()
++    # Linux: the bootstrap pass leaves the XNU compile database; materialise the single record the
++    # archive builders replay. macOS has this record from Xcode directly.
++    prep = ctx.tree / 'scripts/linux/prepare-xnu.py'
++    if sys.platform.startswith('linux') and prep.is_file():
++        run(['python3', prep, 'records'], cwd=ctx.tree, env=env, log_file=ctx.logs / 'compile-record.log')
+     adreno_abi = adreno_abi_sha256(ctx) if config.get('XNU_NATIVE_ADRENO') and config.get('XNU_BUILD_ARCHIVES') else None
+     build_archives(ctx, env)
+     run(['bash', script], cwd=ctx.tree, env=env, log_file=ctx.logs / 'kernel.log')
