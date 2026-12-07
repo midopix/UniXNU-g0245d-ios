@@ -47,8 +47,11 @@ def check(root):
                 issues.append((rel, "疑似设备序列号 S+12位数字"))
             if HOME_PATH_RE.search(text):
                 issues.append((rel, "个人绝对路径 /home/<user>/..."))
-            # chip-id: 只在本仓示例值形态下报，避免误伤正常数字
+            # chip-id: 只在本仓示例值形态下报，避免误伤正常数字；
+            # 全 0 / 全同一个数字（如日志里的 0000000000000000）不是 chip-id
             for m in CHIP_RE.finditer(text):
+                if len(set(m.group())) == 1:
+                    continue
                 issues.append((rel, f"16位数字串疑似chip-id: {m.group()[:4]}…"))
     return issues
 

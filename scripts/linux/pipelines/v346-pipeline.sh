@@ -56,10 +56,10 @@ cp "$K" "$OUT/kernel.macho"; cp "$P" "$OUT/payload.img"
 
 echo "=== STEP6 wait + flash ==="
 for i in $(seq 1 150); do
-  if $FB devices 2>/dev/null | grep -q <SERIAL>; then
+  if $FB devices 2>/dev/null | grep -q $G0245D_SERIAL; then
     echo "fastboot ready (attempt $i)"
-    $FB -s <SERIAL> flash boot "$OUT/boot.img" 2>&1 | tail -3
-    $FB -s <SERIAL> reboot 2>&1
+    $FB -s $G0245D_SERIAL flash boot "$OUT/boot.img" 2>&1 | tail -3
+    $FB -s $G0245D_SERIAL reboot 2>&1
     echo "PIPELINE_DONE v346 boot.img md5=$MD5"
     exit 0
   fi

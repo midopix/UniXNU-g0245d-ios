@@ -4,7 +4,7 @@
 # moment a healthy fastboot device appears.  Every fastboot call is
 # wrapped in timeout so a wedged device can never block this loop.
 FB=$HOME/.workbuddy/binaries/gitlocal/bin/fastboot
-SERIAL=<SERIAL>
+SERIAL=$G0245D_SERIAL
 AUTO=$HOME/g0245d-auto/auto
 DONE_MARK="$AUTO/.supervisor-flashed"
 touch "$DONE_MARK"

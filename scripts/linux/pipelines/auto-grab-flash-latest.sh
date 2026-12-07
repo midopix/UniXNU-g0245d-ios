@@ -1,7 +1,7 @@
 #!/bin/bash
 # Wait for the device to reappear (fastboot or adb), then flash v353.
 export PATH=$PATH:$HOME/.workbuddy/binaries/gitlocal/bin
-SER=<SERIAL>
+SER=$G0245D_SERIAL
 OUT=$HOME/g0245d-auto/auto/v353
 FB=$HOME/.workbuddy/binaries/gitlocal/bin/fastboot
 ADB=$HOME/.workbuddy/binaries/gitlocal/bin/adb

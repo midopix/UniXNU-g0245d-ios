@@ -25,8 +25,12 @@ RULES = [
     (re.compile(r"/mnt/[a-z]/G0245D"), "$G0245D_OUT"),
     # WSL 发行版名（只认 "在 WSL 中执行" 这种固定句式）
     (re.compile(r"在 WSL 中执行"), "在 WSL 中执行"),
-    # 设备序列号形态：S0 + 13 位数字
-    (re.compile(r"\bS0\d{13}\b"), "$G0245D_SERIAL"),
+    # 设备序列号形态：S + 12 位数字
+    (re.compile(r"\bS\d{12}\b"), "$G0245D_SERIAL"),
+    # 兜底 1：构建机主目录下任何子目录的绝对路径（上面没枚举到的）
+    (re.compile(r"/home/[a-z][a-z0-9_-]*/"), "$HOME/"),
+    # 兜底 2：裸提到主目录本身（后面不再跟路径分隔符）
+    (re.compile(r"/home/[a-z][a-z0-9_-]*(?![a-z0-9_/-])"), "$HOME"),
 ]
 
 # 文件级补丁：全局替换之后，再把路径上下文修成可运行的写法
