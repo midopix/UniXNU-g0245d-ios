@@ -47,3 +47,30 @@ WSL 挂载的 Windows 用户目录（`/mnt/<drive>/Users/<user>/`）、16 位数
    `unixnu-src/out/`，不进 git）。
 
 这些材料的获取与校验流程见 `docs/xnu-materials.md`。
+
+## 五、已知问题：Porting record CI 一直是红的
+
+`Device documentation` workflow（`.github/workflows/porting-record.yml`）自
+2026-11-27 起每次运行都失败，原因只有一个：
+
+```
+porting record: device: unknown component NativeUfs8996
+```
+
+官方 `UniXNU` 仓的 `components.toml` 没有注册 MSM8996 的 UFS 组件，而本仓
+`board.toml` 的 `[components].include` 里写了 `NativeUfs8996`。
+
+- **不能简单删掉它**：`configs/g0245d_defconfig` 的 `CONFIG_XNU_EXTRA_LD_ARCHIVES`
+  force-load `build/native-ufs-8996/libNativeUfs8996.a`，`bsd_init` 的探针直接调用
+  `ufs8996_ver` / `ufs8996_uic_*`，去掉 archive 会以 `symbol(s) not found` 链接失败。
+- **没有绕过开关**：`scripts/porting-record.py` 的 `validate()` 有
+  `allow_custom_components` 参数，但 `check` 路径上硬编码为 `False`。
+- **解决路径**：在上游 `UniXNU/components.toml` 注册一个 MSM8996 UFS transport 组件。
+  在此之前这条 workflow 保持红，属已知状态；它不影响 `sync-devices.py` 对仓库的
+  发现与官网收录（那是读 `board.toml` + `porting.toml`，不读 CI 结论）。
+
+本地复现 CI 的判断可以这样跑（`BASE` 换成推送前的 HEAD）：
+
+```sh
+python3 ../UniXNU/scripts/porting-record.py check --device . --base <prev-head>
+```
