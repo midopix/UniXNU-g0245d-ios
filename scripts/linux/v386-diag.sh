@@ -1,8 +1,8 @@
 #!/bin/bash
 # v386 diagnostic: check kernel.macho for v386 strings + why gate failed.
-K=/home/myth/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/kernel/kernel.macho
-O=/home/myth/g0245d-auto/auto/v386
-W=/home/myth/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work
+K=$HOME/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/kernel/kernel.macho
+O=$HOME/g0245d-auto/auto/v386
+W=$HOME/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work
 echo "== kernel.macho"; stat -c "%s bytes  mtime %y" "$K"
 echo "== v386 strings in kernel.macho"; strings "$K" | grep -a v386 | head -10
 echo "== kernel.log tail"; tail -8 "$O/kernel.log"

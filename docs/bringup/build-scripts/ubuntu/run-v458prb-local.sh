@@ -3,14 +3,14 @@
 # 已验证成功：2026-11-28 22:07，boot.img md5 8f0f765eeebe0cd9ffc15fe0831d064c。
 # 8s 后自动 PSCI 复位 = 内核越过 _arm_vm_init；不复位 = 卡在 arm_vm_init 之前/之中。
 set -o pipefail
-export V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
-export V365_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
-export V429_OUT=/home/myth/g0245d-auto/auto/v458prb
+export V365_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
+export V365_SOC=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
+export V429_OUT=$HOME/g0245d-auto/auto/v458prb
 export PATH=$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/python/envs/default/bin:/usr/bin:/bin
 export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain
 export BISON_PKGDATADIR=$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison
 export M4=$HOME/.workbuddy/binaries/gitlocal/root/usr/bin/m4
-export UNIXNU_UEFI=/home/myth/uefi-min
+export UNIXNU_UEFI=$HOME/uefi-min
 UX=$HOME/WorkBuddy/G0245D/src/unixnu-g0245d/unixnu-src
 O=$UX/out/g0245d/ios-16.5-20F66/g0245d
 mkdir -p "$V429_OUT"; cd "$UX" || exit 1

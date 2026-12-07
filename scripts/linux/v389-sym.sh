@@ -1,5 +1,5 @@
 #!/bin/bash
-K=/home/myth/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped
+K=$HOME/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped
 NM=/usr/bin/llvm-nm
 echo "== TEXT segment head =="
 "$NM" -m "$K" 2>/dev/null | head -4

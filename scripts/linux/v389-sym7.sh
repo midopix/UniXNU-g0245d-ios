@@ -1,5 +1,5 @@
 #!/bin/bash
-K=/home/myth/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped
+K=$HOME/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped
 S=/tmp/v388.syms
 /usr/bin/llvm-nm -n "$K" > "$S" 2>/dev/null
 for A in fffffff00755f23c fffffff007bb31f0 fffffff007bb31f8; do

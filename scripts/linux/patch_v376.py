@@ -40,7 +40,7 @@ if not os.path.isfile(PATH):
 
 # Real launchd, extracted on the company machine from the 20F66 IPSW.
 LAUNCHD = os.environ.get("G0245D_LAUNCHD") or \
-    "/home/myth/g0245d-assets/ios-16.5-20F66/20F66__iPhone10,3/sbin/launchd"
+    "$HOME/g0245d-assets/ios-16.5-20F66/20F66__iPhone10,3/sbin/launchd"
 if not os.path.isfile(LAUNCHD):
     sys.exit("real launchd asset not found: %s" % LAUNCHD)
 blob = open(LAUNCHD, "rb").read()

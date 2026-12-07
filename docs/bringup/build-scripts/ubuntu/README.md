@@ -12,7 +12,7 @@
    runtime 与 tree 的 `scripts/patch-xnu-entry-probe.py`
 3. boot-progress kit 11 文件 → `tree/kits/g0245d/`；`.config` 加 `CONFIG_XNU_BOOT_PROGRESS=y`
 4. `xcrun` shim（`xcrun ar` → GNU ar）在 `~/.workbuddy/binaries/gitlocal/bin/`
-5. 最小 UEFI 目录 `/home/myth/uefi-min/.../FrameBufferSerialPortLib/Font.h`（panic screen 必需）
+5. 最小 UEFI 目录 `$HOME/uefi-min/.../FrameBufferSerialPortLib/Font.h`（panic screen 必需）
 
 详见私有仓 `UBUNTU-LOCAL-REBUILD.md`。
 

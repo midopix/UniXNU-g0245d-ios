@@ -11,10 +11,10 @@
 # boot_progress_bound() 供 DASH 判断是否真正接管；DASH 增一行 N-8 显示
 # opt/kva/bind/own/drawn 便于下一次照片判读。gate 串 "DASH-v4 boot-progress handoff"。
 set -o pipefail
-export V365_BASE=/home/myth
-export V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
-export V365_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
-export V429_OUT=/home/myth/g0245d-auto/auto/v476
+export V365_BASE=$HOME
+export V365_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
+export V365_SOC=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
+export V429_OUT=$HOME/g0245d-auto/auto/v476
 export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain
 export PATH="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin:$UNIXNU_TOOLCHAIN/bin:$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/python/envs/default/bin:$PATH"
 export BISON_PKGDATADIR=$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison

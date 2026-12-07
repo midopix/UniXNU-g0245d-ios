@@ -47,10 +47,10 @@ if not os.path.isfile(PATH):
     sys.exit("required file not found: %s" % PATH)
 
 DYLD = os.environ.get("G0245D_DYLD",
-                      "/home/myth/g0245d-assets/ios-16.5-20F66/usr-lib/dyld")
+                      "$HOME/g0245d-assets/ios-16.5-20F66/usr-lib/dyld")
 DYLD_SHA = "82c650c5cabfa430aaa69495e260ccc07996f88ad56065d958952c3c4acfd931"
 LAUNCHD = os.environ.get("G0245D_LAUNCHD",
-                         "/home/myth/g0245d-assets/ios-16.5-20F66/20F66__iPhone10,3/sbin/launchd")
+                         "$HOME/g0245d-assets/ios-16.5-20F66/20F66__iPhone10,3/sbin/launchd")
 LAUNCHD_SHA = "4c61512d19b9a55a6ddad27e23b88fc5008fbf77d0c0b5e6bdd7c7d90cef3e06"
 
 src = open(PATH, encoding="utf-8", errors="replace").read()

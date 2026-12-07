@@ -11,22 +11,22 @@ export PATH="$SHIM:/usr/bin:/bin"
 echo "=== resolution check ==="
 which clang strip
 # 用真 Mach-O 试 strip，必须成功
-K0=/home/myth/g0245d-auto/auto/v456bp/kernel.macho
+K0=$HOME/g0245d-auto/auto/v456bp/kernel.macho
 cp "$K0" /tmp/strip-test.macho
 strip /tmp/strip-test.macho && echo "STRIP_TEST_OK size=$(stat -c%s /tmp/strip-test.macho)"
 
 export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain
-V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
-V365_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
-O=/home/myth/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d
-cd /home/myth/UniXNU-runtime
+V365_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
+V365_SOC=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
+O=$HOME/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d
+cd $HOME/UniXNU-runtime
 export UNIXNU_UEFI=$HOME/g0245d-clean/Mu-Silicium
 
 build_one() {
   local MODE=$1 VER=$2
   echo "=== edit_board.py $MODE ==="
   python3 /mnt/c/Users/Admin/WorkBuddy/2026-11-28-18-27-04/edit_board.py "$MODE"
-  local OUT=/home/myth/g0245d-auto/auto/$VER
+  local OUT=$HOME/g0245d-auto/auto/$VER
   rm -rf "$OUT"; mkdir -p "$OUT"
   echo "=== payload $VER ==="
   ./unixnu payload -D "$V365_DEV" --os ios-16.5-20F66 --local-module "soc:msm8996=$V365_SOC" --unique-chip-id 0x47403234 >"$OUT/payload.log" 2>&1
@@ -59,6 +59,6 @@ build_one() {
 build_one panic v459prb
 build_one reset4 v460prb
 echo "=== restore clean board.toml ==="
-cp /home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios/board.toml.v456bp-bak /home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios/board.toml
-grep -c "panic_screen\|entry_probe" /home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios/board.toml || echo "  clean"
+cp $HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios/board.toml.v456bp-bak $HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios/board.toml
+grep -c "panic_screen\|entry_probe" $HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios/board.toml || echo "  clean"
 echo "ALL_DONE"

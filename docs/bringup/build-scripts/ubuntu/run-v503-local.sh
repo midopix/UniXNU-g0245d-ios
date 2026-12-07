@@ -17,8 +17,8 @@
 # 有了这四行，停点只剩两种：iovm in→ok 之间 = IOMMU 分配；locked 之后 = populate。
 
 XW=$HOME/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work
-PKG=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/G0245D-xnu-bringup/artifacts/xnu-work-v501
-OUT=/home/myth/g0245d-auto/auto/v503
+PKG=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/G0245D-xnu-bringup/artifacts/xnu-work-v501
+OUT=$HOME/g0245d-auto/auto/v503
 
 echo "=== 0) patch bsd/kern/uipc_mbuf.c: mbinit stage probes (idempotent) ==="
 python3 - "$XW/bsd/kern/uipc_mbuf.c" <<'PYEOF'
@@ -55,8 +55,8 @@ echo "=== 1) build via the v501 package script (VERSION/OUT overridden) ==="
 G0245D_VER=v503 \
 G0245D_OUT="$OUT" \
 G0245D_UX=$HOME/g0245d-clean/UniXNU-runtime \
-G0245D_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios \
-G0245D_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common \
+G0245D_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios \
+G0245D_SOC=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common \
 bash "$PKG/build_v501_env.sh"
 RC=$?
 echo "build rc=$RC"

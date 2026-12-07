@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 
-F = Path("/home/myth/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work/iokit/Kernel/IOService.cpp")
+F = Path("$HOME/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work/iokit/Kernel/IOService.cpp")
 src = F.read_text(encoding="utf-8")
 
 BAD = '''bool

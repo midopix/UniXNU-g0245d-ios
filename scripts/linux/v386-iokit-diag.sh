@@ -2,8 +2,8 @@
 # v386 verdict follow-up: C1a judged from the pinned row; now inspect
 # how/when IOKit would call NativeUfs8996::start() in this tree.
 set -u
-X=/home/myth/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work
-R=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
+X=$HOME/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work
+R=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
 
 echo "== StartIOKitMatching in pexpert/iokit =="
 grep -rn "StartIOKitMatching" "$X/pexpert" "$X/iokit" 2>/dev/null | head -10

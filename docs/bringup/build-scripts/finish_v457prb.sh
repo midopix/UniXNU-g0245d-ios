@@ -1,9 +1,9 @@
 #!/bin/bash
 set -o pipefail
-V365_BASE=/home/myth
-V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
+V365_BASE=$HOME
+V365_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
 O=$V365_BASE/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d
-OUT=/home/myth/g0245d-auto/auto/v457prb
+OUT=$HOME/g0245d-auto/auto/v457prb
 WIN=$G0245D_OUT/auto/v457prb
 mkdir -p "$OUT"
 

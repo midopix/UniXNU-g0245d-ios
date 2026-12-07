@@ -6,10 +6,10 @@
 # 早就有 19.2MHz 兜底，这里给 kit 补同一兜底，并重试 bind 直到 drawn=1。
 # 新增 N-7 行 `act/res/cnt/w/h/rb/d` 判据；gate 串 "DASH-v6 counter frequency fallback"。
 set -o pipefail
-export V365_BASE=/home/myth
-export V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
-export V365_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
-export V429_OUT=/home/myth/g0245d-auto/auto/v478
+export V365_BASE=$HOME
+export V365_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
+export V365_SOC=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
+export V429_OUT=$HOME/g0245d-auto/auto/v478
 export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain
 export PATH="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin:$UNIXNU_TOOLCHAIN/bin:$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/python/envs/default/bin:$PATH"
 export BISON_PKGDATADIR=$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison

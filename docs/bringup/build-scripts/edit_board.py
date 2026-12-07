@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import sys
-p='/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios/board.toml'
+p='$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios/board.toml'
 text=open(p).read()
 mode=sys.argv[1] if len(sys.argv)>1 else 'panic'
 # Remove any prior probe config block first

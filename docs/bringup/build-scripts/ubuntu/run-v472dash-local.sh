@@ -4,10 +4,10 @@
 # 由 g0245d_hb 每拍整块重写 N-5..N-11；gate 串 "DASH-v1 dashboard render"）。
 # 备份：arm_init.c.dash-v1-bak（回滚用）。
 set -o pipefail
-export V365_BASE=/home/myth
-export V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
-export V365_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
-export V429_OUT=/home/myth/g0245d-auto/auto/v472dash
+export V365_BASE=$HOME
+export V365_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
+export V365_SOC=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
+export V429_OUT=$HOME/g0245d-auto/auto/v472dash
 export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain
 export PATH="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin:$UNIXNU_TOOLCHAIN/bin:$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/python/envs/default/bin:$PATH"
 export BISON_PKGDATADIR=$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison

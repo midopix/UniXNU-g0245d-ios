@@ -16,7 +16,7 @@ export UNIXNU_TOOLCHAIN="${UNIXNU_TOOLCHAIN:-$HOME/WorkBuddy/G0245D/workspace/tm
 UX=$V365_BASE/UniXNU-runtime; O=$UX/out/g0245d/ios-16.5-20F66/g0245d; W=$O/tree/.cache/xnu-work
 mkdir -p "$V388_OUT"; cd "$UX" || exit 1
 
-LAUNCHD="${G0245D_LAUNCHD:-/home/myth/g0245d-assets/ios-16.5-20F66/20F66__iPhone10,3/sbin/launchd}"
+LAUNCHD="${G0245D_LAUNCHD:-$HOME/g0245d-assets/ios-16.5-20F66/20F66__iPhone10,3/sbin/launchd}"
 [ -f "$LAUNCHD" ] || { echo "NO_REAL_LAUNCHD: $LAUNCHD"; exit 1; }
 LSHA=$(sha256sum "$LAUNCHD" | awk '{print $1}')
 [ "$LSHA" = "4c61512d19b9a55a6ddad27e23b88fc5008fbf77d0c0b5e6bdd7c7d90cef3e06" ] || { echo "LAUNCHD_SHA_MISMATCH $LSHA"; exit 1; }

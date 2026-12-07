@@ -7,7 +7,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY=$HOME/.workbuddy/binaries/python/envs/default/bin/python3
 XW=$HOME/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work
-OUT=/home/myth/g0245d-auto/auto/v516
+OUT=$HOME/g0245d-auto/auto/v516
 
 emit() { printf '\t{ extern void boot_progress_stage(const char *);\n\t  boot_progress_stage("%s"); }\n' "$1"; }
 
@@ -40,12 +40,12 @@ fi
 "$PY" -c 'import sys; sys.exit(0 if "v516 pre protectarg" in open(sys.argv[1]).read() else 1)' "$XW/osfmk/vm/vm_pageout.c"
 
 echo "=== 1) build ==="
-PKG=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/G0245D-xnu-bringup/artifacts/xnu-work-v501
+PKG=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/G0245D-xnu-bringup/artifacts/xnu-work-v501
 G0245D_VER=v516 \
 G0245D_OUT="$OUT" \
 G0245D_UX=$HOME/g0245d-clean/UniXNU-runtime \
-G0245D_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios \
-G0245D_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common \
+G0245D_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios \
+G0245D_SOC=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common \
 bash "$PKG/build_v501_env.sh"
 
 echo "=== 2) gate ==="

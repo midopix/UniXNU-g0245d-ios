@@ -16,8 +16,8 @@
 # 本版：函数开头直接 return，打一行探针。secure-root 策略对 bring-up 不是必需。
 set -o pipefail
 XW=$HOME/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work
-PKG=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/G0245D-xnu-bringup/artifacts/xnu-work-v501
-OUT=/home/myth/g0245d-auto/auto/v508
+PKG=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/G0245D-xnu-bringup/artifacts/xnu-work-v501
+OUT=$HOME/g0245d-auto/auto/v508
 PY=$HOME/.workbuddy/binaries/python/envs/default/bin/python3
 
 echo "=== 0) patch bsd/net/dlil.c: skip the thread-sync wait (idempotent) ==="
@@ -48,8 +48,8 @@ echo "=== 1) build ==="
 G0245D_VER=v508 \
 G0245D_OUT="$OUT" \
 G0245D_UX=$HOME/g0245d-clean/UniXNU-runtime \
-G0245D_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios \
-G0245D_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common \
+G0245D_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios \
+G0245D_SOC=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common \
 bash "$PKG/build_v501_env.sh"
 RC=$?
 echo "build rc=$RC"

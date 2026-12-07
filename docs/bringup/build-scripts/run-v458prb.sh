@@ -2,10 +2,10 @@
 # v458prb: official Stage-5 stage-4 reset probe. Reuse the v456bp kernel and
 # inject a timed PSCI reset after the 1st _arm_vm_init call via board.toml.
 set -o pipefail
-export V365_BASE=/home/myth
-export V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
-export V365_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
-export V429_OUT=/home/myth/g0245d-auto/auto/v458prb
+export V365_BASE=$HOME
+export V365_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
+export V365_SOC=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
+export V429_OUT=$HOME/g0245d-auto/auto/v458prb
 export UNIXNU_UEFI=$HOME/g0245d-clean/Mu-Silicium
 export UNIXNU_TOOLCHAIN="${UNIXNU_TOOLCHAIN:-$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain}"
 export PATH="$UNIXNU_TOOLCHAIN/CommandLineTools/usr/bin:$UNIXNU_TOOLCHAIN/bin:$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/python/envs/default/bin:$PATH"

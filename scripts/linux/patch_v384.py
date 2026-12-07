@@ -36,7 +36,7 @@ if not os.path.isfile(PATH):
     sys.exit("required file not found: %s" % PATH)
 
 LAUNCHD = os.environ.get("G0245D_LAUNCHD",
-                         "/home/myth/g0245d-assets/ios-16.5-20F66/20F66__iPhone10,3/sbin/launchd")
+                         "$HOME/g0245d-assets/ios-16.5-20F66/20F66__iPhone10,3/sbin/launchd")
 LAUNCHD_SHA = "4c61512d19b9a55a6ddad27e23b88fc5008fbf77d0c0b5e6bdd7c7d90cef3e06"
 TARGET_TOTAL = 1400408          # v383's container size
 TEST_SIZE = 4096

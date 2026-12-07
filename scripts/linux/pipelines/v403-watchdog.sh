@@ -21,7 +21,7 @@ while true; do
     if [ "$ACTUAL" != "$EXPECT" ]; then
       echo "md5 mismatch actual=$ACTUAL expected=$EXPECT -- refuse to flash"; sleep 10; continue
     fi
-    case "$SERIAL" in S002170002517*) ;; *) echo "unexpected serial $SERIAL -- refuse to flash"; sleep 10; continue;; esac
+    case "$SERIAL" in $G0245D_SERIAL*) ;; *) echo "unexpected serial $SERIAL -- refuse to flash"; sleep 10; continue;; esac
     PRODUCT=$($FB -s "$SERIAL" getvar product 2>&1 | head -n 1)
     case "$PRODUCT" in *MSM8996*) ;; *) echo "unexpected product -- refuse to flash"; sleep 10; continue;; esac
     $FB -s "$SERIAL" erase boot && \

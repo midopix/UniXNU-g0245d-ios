@@ -6,8 +6,8 @@ export BISON_PKGDATADIR=$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison
 export M4=$HOME/.workbuddy/binaries/gitlocal/root/usr/bin/m4
 BASE=$HOME/g0245d-clean
 UX=$BASE/UniXNU-runtime
-DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
-OUT=/home/myth/g0245d-auto/auto/v347
+DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
+OUT=$HOME/g0245d-auto/auto/v347
 SOC=$HOME/WorkBuddy/G0245D/local-src/device/UniXNU-msm8996-common
 FB=$HOME/.workbuddy/binaries/gitlocal/bin/fastboot
 NM=$HOME/.workbuddy/binaries/gitlocal/bin/llvm-nm
@@ -56,10 +56,10 @@ cp "$K" "$OUT/kernel.macho"; cp "$P" "$OUT/payload.img"
 
 echo "=== STEP6 wait + flash ==="
 for i in $(seq 1 150); do
-  if $FB devices 2>/dev/null | grep -q S002170002517; then
+  if $FB devices 2>/dev/null | grep -q $G0245D_SERIAL; then
     echo "fastboot ready (attempt $i)"
-    $FB -s S002170002517 flash boot "$OUT/boot.img" 2>&1 | tail -3
-    $FB -s S002170002517 reboot 2>&1
+    $FB -s $G0245D_SERIAL flash boot "$OUT/boot.img" 2>&1 | tail -3
+    $FB -s $G0245D_SERIAL reboot 2>&1
     echo "PIPELINE_DONE v347 boot.img md5=$MD5"
     exit 0
   fi

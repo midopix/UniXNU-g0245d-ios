@@ -2,7 +2,7 @@
 """Fix the duplicated `} }` left by patch_v389.py's broken-variant repair."""
 import sys
 
-SLEH = "/home/myth/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work/osfmk/arm64/sleh.c"
+SLEH = "$HOME/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work/osfmk/arm64/sleh.c"
 src = open(SLEH, encoding="utf-8").read()
 
 DUP = (

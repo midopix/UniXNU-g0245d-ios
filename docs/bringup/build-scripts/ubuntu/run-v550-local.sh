@@ -171,7 +171,7 @@ G0245D_VER=v550 \
 G0245D_OUT="$OUT" \
 G0245D_UX="$UX" \
 G0245D_DEV="$DEV" \
-G0245D_SOC=${G0245D_SOC:-/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common} \
+G0245D_SOC=${G0245D_SOC:-$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common} \
 bash "$PKG/build_v501_env.sh"
 RC=$?
 echo "build rc=$RC"

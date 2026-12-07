@@ -28,7 +28,7 @@ bash $BASE/setup/docs/bringup/bootstrap-new-machine.sh   # BASE 需先 export
    GOOD-fd-bootshim-v195.bin 3MB，pack_fd.py 用）。
 6. 最小 UEFI 目录（只含 Font.h 软链）给 panic screen 探针工具用——完整 Mu-Silicium
    (1.1GB) 只在重编 UEFI 固件时才需要，内核/探针工作用不到。
-7. 收编的构建脚本复制到 `~/g0245d-scripts/` 并把 `/home/myth`、会话路径 sed 成本机路径。
+7. 收编的构建脚本复制到 `~/g0245d-scripts/` 并把 `$HOME`、会话路径 sed 成本机路径。
 
 ## 仓库里的构建脚本（docs/bringup/build-scripts/）
 
@@ -48,8 +48,8 @@ bash $BASE/setup/docs/bringup/bootstrap-new-machine.sh   # BASE 需先 export
 - payload 编译探针渲染器用 `PATH=/usr/bin:/bin`（workbuddy 自带 clang 会注入
   ptrauth flag，对 freestanding aarch64-none-elf 非法）。
 
-## 本机（WSL Ubuntu-26.04, /home/myth）与本仓库的对应关系
+## 本机（WSL Ubuntu-26.04, $HOME）与本仓库的对应关系
 
-- runtime 实际路径 `/home/myth/UniXNU-runtime`，构建输出 `/home/myth/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/`
-- 镜像产物 `/home/myth/g0245d-auto/auto/<ver>/`，最终复制到 Windows `D:\G0245D\auto\<ver>\`
+- runtime 实际路径 `$HOME/UniXNU-runtime`，构建输出 `$HOME/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/`
+- 镜像产物 `$HOME/g0245d-auto/auto/<ver>/`，最终复制到 Windows `D:\G0245D\auto\<ver>\`
 - 已刷版本状态以 `D:\G0245D\auto-flash\state.json` + `flash-status.py` 为权威

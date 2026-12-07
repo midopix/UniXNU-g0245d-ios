@@ -12,8 +12,8 @@
 | `$HOME/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work` | XNU 源码工作树（补丁打在这里） |
 | `$HOME/WorkBuddy/G0245D/env.sh` | 构建环境（llvm/工具链变量） |
 | `$HOME/WorkBuddy/G0245D/local-src/device/UniXNU-msm8996-common` | 设备层（DTB/ramdisk 合成） |
-| `/home/myth/g0245d-auto/auto/vNNN` | 产物输出目录 |
-| `/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios` | 本仓库工作区 |
+| `$HOME/g0245d-auto/auto/vNNN` | 产物输出目录 |
+| `$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios` | 本仓库工作区 |
 | `$HOME/.workbuddy/binaries/gitlocal/bin/` | fastboot / adb / llvm-nm / m4 / bison 所在目录 |
 
 ## 用法

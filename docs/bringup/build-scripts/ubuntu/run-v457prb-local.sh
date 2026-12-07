@@ -3,9 +3,9 @@
 # 已验证成功：2026-11-28 22:06，boot.img md5 405475c439407f46f4ec7ce12a976bf6。
 # panic screen 0xa2f bytes + stage1 蓝带 / stage2 洋红带。
 set -o pipefail
-export V365_DEV=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
-export V365_SOC=/home/myth/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
-export V429_OUT=/home/myth/g0245d-auto/auto/v457prb
+export V365_DEV=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-g0245d-ios
+export V365_SOC=$HOME/WorkBuddy/2026-11-20-09-43-50/repos/UniXNU-msm8996-common
+export V429_OUT=$HOME/g0245d-auto/auto/v457prb
 # gitlocal/bin first: dtc + system clang 21 + xcrun shim; toolchain clang is a broken shim.
 export PATH=$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/python/envs/default/bin:/usr/bin:/bin
 # payload.py uses UNIXNU_TOOLCHAIN to pick the cctools strip (GNU strip rejects Mach-O);
@@ -13,7 +13,7 @@ export PATH=$HOME/.workbuddy/binaries/gitlocal/bin:$HOME/.workbuddy/binaries/pyt
 export UNIXNU_TOOLCHAIN=$HOME/WorkBuddy/G0245D/workspace/tmp/unixnu-toolchain
 export BISON_PKGDATADIR=$HOME/.workbuddy/binaries/gitlocal/root/usr/share/bison
 export M4=$HOME/.workbuddy/binaries/gitlocal/root/usr/bin/m4
-export UNIXNU_UEFI=/home/myth/uefi-min
+export UNIXNU_UEFI=$HOME/uefi-min
 UX=$HOME/WorkBuddy/G0245D/src/unixnu-g0245d/unixnu-src
 O=$UX/out/g0245d/ios-16.5-20F66/g0245d
 mkdir -p "$V429_OUT"; cd "$UX" || exit 1
