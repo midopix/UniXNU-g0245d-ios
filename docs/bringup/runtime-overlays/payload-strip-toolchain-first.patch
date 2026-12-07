@@ -1,0 +1,23 @@
+--- a/scripts/unixnu/payload.py
++++ b/scripts/unixnu/payload.py
+@@ -331,8 +331,19 @@
+         # v414: best-effort strip: a full-prelink candidate has its string table
+         # before the appended prelink segments; cctools strip rejects it. Keep
+         # the candidate intact and let the loader decide instead of failing.
++        #
++        # Linux compat: the host PATH resolves strip to GNU binutils, which
++        # cannot read Mach-O ("file format not recognized"), so the Command Line
++        # Tools the kernel step uses go first. macOS is unaffected: there is no
++        # /opt/unixnu-linux and /usr/bin/strip already is cctools.
++        strip_env = dict(os.environ, UNIXNU_UEFI=str(ctx.uefi or ''))
++        toolchain = Path(os.environ.get('UNIXNU_TOOLCHAIN', '/opt/unixnu-linux'))
++        cctools_bin = toolchain / 'CommandLineTools/usr/bin'
++        if (cctools_bin / 'strip').is_file():
++            strip_env['PATH'] = os.pathsep.join([str(cctools_bin), strip_env.get('PATH', '')])
++            strip_env['XNU_TOOLCHAIN_BIN'] = str(cctools_bin)
+         try:
+-            run(['strip', str(staged_kernel)], env=dict(os.environ, UNIXNU_UEFI=str(ctx.uefi or '')),
++            run(['strip', str(staged_kernel)], env=strip_env,
+                 log_file=ctx.logs / 'payload-strip.log')
+             log(f'payload: staged kernel stripped to {staged_kernel.stat().st_size} bytes')
+         except Exception as exc:
