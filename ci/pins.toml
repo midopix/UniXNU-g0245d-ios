@@ -1,0 +1,23 @@
+# SHA-256 of the validation inputs pinned in this directory.
+# The upstream checker itself is unchanged; only its component catalog is the
+# explicitly tested midopix fork catalog. Update hashes with the files.
+
+# Hashes are over LF-normalized bytes: the repository .gitattributes sets
+# `* text=auto eol=lf`, so GitHub Actions checks these files out with LF.
+[sha256]
+"ci/upstream/scripts/porting-record.py" = "e677a6c573c06f0927ab8bfe77579031e23b1c0c5d1af08710f9b69f44f95b72"
+"ci/upstream/components.toml" = "6e43f305f388338096c302d867e9f9cbba7bee8a4d19cf61c5bb9e10f3300fa9"
+"ci/fork/components.toml" = "9ee172ca033d2afd1cddd4cc1bad28387a3f07a2008acc4acc607891c8b8e9a2"
+"ci/LICENSE" = "5b1d3d911103cb0f41641ec0964c5ac1f7e229f57aa072b6ac38bae913a1307b"
+"scripts/package.sh" = "f7b8e3ea043058b9c61d5b45c32b8e7669a85737c89d55d404957c3b43ec4aab"
+
+[upstream]
+repository = "https://github.com/UniXNU/UniXNU.git"
+schema_commit = "21d683dff61c66f219f03ab9d8b9249026514788"
+
+[fork]
+repository = "https://github.com/midopix/UniXNU.git"
+scope = "tested MSM8996 component catalog additions"
+
+[validation]
+mode = "unchanged official record checker with explicitly pinned fork catalog"

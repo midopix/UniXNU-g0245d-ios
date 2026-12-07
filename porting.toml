@@ -199,7 +199,7 @@ evidence = [
 [[area]]
 id = "storage"
 status = "implemented"
-components = ["NativeUfs8996"]
+components = ["NativeUfs8996", "VerifiedRoot"]
 paths = [
   "scripts/extract-qfil.sh",
   "scripts/linux/patch_v311.py",
@@ -466,6 +466,7 @@ status = "implemented"
 components = []
 paths = [
   "scripts/package-g0245d-boot.py",
+  "scripts/package.sh",
   "docs/bringup/build-scripts/**",
   "docs/bringup/*.sh",
   "board.toml",
@@ -482,6 +483,7 @@ procedure = [
   "Pack the boot image; verify header, ramdisk_bytes and DTB round-trip; flash with fastboot.",
 ]
 findings = [
+  "scripts/package.sh is the device-independent release entry point imported from the pinned tools baseline: it reads [package].unixnu from board.toml and forwards to `unixnu release`, so board changes stay in board.toml and the script is never edited per device. Its hash is pinned in ci/pins.toml.",
   "The archived build wrappers under docs/bringup/build-scripts/ are the transcript of the v456-v520 packaging line (per-version run-*.sh around the unixnu payload and bootimg steps). They were de-sensitised to $HOME in the same pass and are kept for traceability only; the live entry point is scripts/linux/auto-v212-pipeline.sh.",
   "Boot chain on G0245D is LK-based (not UEFI): xbl.elf -> emmc_appsboot.mbn (aboot) -> boot.img. BootShim therefore replaces the boot.img kernel slot; aboot still parses the ANDROID! header, verifies the image (boot_verifier.c / VERIFIED_BOOT_SIG) and patches the DTB chosen/bootargs before jumping to the kernel entry.",
   "aboot DTB strings confirm it supports appended-DTB boot.img variants and moves/resizes the dtb buffer, so the BootShim image can carry a DTB for the UEFI stage.",
@@ -520,6 +522,8 @@ status = "implemented"
 components = []
 paths = [
   "scripts/check-*.py",
+  "ci/**",
+  ".github/workflows/porting-record.yml",
   "scripts/read-*.py",
   "scripts/linux/patch_v*.py",
   "scripts/linux/flash-boot.sh",
@@ -542,6 +546,7 @@ procedure = [
   "Add the firmware log exporter; capture QR logs; then persistent capture after storage works.",
 ]
 findings = [
+  "The Device documentation check now runs the unchanged official record checker from ci/upstream/ with the tested midopix component catalog from ci/fork/. The strict upstream catalog fails on `device: unknown component NativeUfs8996`; the pinned fork catalog adds the board-local MSM8996 components and their dependencies. Both the checker and catalogs are SHA-256 pinned in ci/pins.toml, so a silent upstream drift cannot change the verdict.",
   "The v386-v406 diagnostic helpers, the pipelines/ flash-and-watchdog scripts and the host-side guards (scripts/desensitize.py, scripts/linux/check-public-safety.py) are the reproducible form of these probes: build-host paths now read $HOME and the device serial reads $G0245D_SERIAL, so the same tree runs unchanged on another machine. desensitize.py is pattern-only and idempotent; check-public-safety.py ignores 16-digit all-identical runs, which were a false positive on a quoted NULL read-back.",
   "v366 photos (2026-11-25): after flash, trace ring showed v356 post and repeated v357 s9, followed by v329 panic msg / Kernel data abort / v328 ec 37; heartbeat advanced. This proves the newer kernel executed and passed the prior pmap/TLBI switch blocker before hitting a new EL1 DABORT. v367 (boot MD5 6b21b112fb20d35a56fc7a5f43479971) was flashed successfully on 2026-11-25, but fresh post-boot display evidence is pending.",
   "The applied XNU osfmk/arm/machine_routines_apple.c defines configure_timer_apple_regs(), configure_misc_apple_boot_args() and configure_misc_apple_regs() as empty functions. An Apple-specific register trap is not established; wfe_timeout_configure() and wfe_timeout_init() in osfmk/arm64/machine_routines.c remain active candidates.",
