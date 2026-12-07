@@ -66,12 +66,20 @@ DEVICE_MODEL = "g0245d"
 
 [payload]
 volume = "G0245D"
-# 2026-11-09: 24 MiB — the payload rides in boot.img's ramdisk slot, and the
-# stock boot partition is at most ~64 MiB (kernel slot alone is ~31.6 MB).
-# Content is 18.3 MB (kernel.macho + adt + unixnu.toml), well under the
-# 0.95 * size guard. 2026-11-18: migration snapshot had drifted to 192, which
-# cannot fit the boot partition (v191/v193 images are 56.6 MB total) — restored.
-size_mib = 24
+# 2026-12-07: 58 MiB. The payload is the FAT volume that becomes boot.img's
+# ramdisk, so its size is bounded by the boot partition, not by taste:
+#   boot partition 39690..56073 = 16384 x 4096 = 64 MiB
+#   kernel slot  = gzip(BootShim + FD)            0.6 MiB (v568 measured)
+#   ramdisk slot = payload volume                58 MiB
+# payload.py accepts only 95% of the volume for files (55.1 MiB), which covers
+# the 53.4 MiB prelinked kernel plus the ADT and unixnu.toml.
+# The volume was 24 MiB while the payload carried a skip-prelink kernel that
+# cctools could strip to 13.6 MiB. A prelinked kernel cannot be stripped -
+# cctools reports "string table not at the end of the file" because the
+# prelink appends its segments after it - so the full 55,984,128 bytes ride
+# in the volume unchanged. 192 MiB (the old migrated value) cannot fit the
+# partition; keep this in step with the kernel size.
+size_mib = 58
 loader = "firmware"
 title = "UniXNU"
 # Stock boot.img (Android v0 header) facts, parsed by scripts/extract-files.py:
@@ -130,6 +138,13 @@ header_version = 0
 # The FD size must match the built FV byte-exactly (checked at pack time).
 [uefi_fd]
 base = "0x92000000"
+# Must match [uefi_fd] in the Mu-Silicium device config (Resources/Configs/
+# g0245d.toml) and the FV the firmware step emits, byte for byte: the built
+# FVMAIN_COMPACT.Fv is exactly 0x300000. The 3,145,968-byte vendor asset
+# (assets/GOOD-fd-bootshim-v195.bin) is BootShim + FV already combined, so it
+# is not a bootimg --fd input; pass the FV instead and let bootimg compile the
+# shim. The window ends at 0x92300000, above aboot (0x916c4478) and below
+# cont_splash_mem_hdmi (0xb1c00000).
 size = "0x300000"
 
 [boot_shim]
