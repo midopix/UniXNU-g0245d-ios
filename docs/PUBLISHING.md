@@ -3,8 +3,25 @@
 > 中文摘要：本仓是**纯源码**发布仓。设备序列号、个人路径、Apple/OEM 二进制一律不进仓。
 > 2026-12-07 对**工作树**做了完整脱敏：151 个文件里的构建机主目录换成 `$HOME`、
 > 设备序列号换成 `$G0245D_SERIAL`（`scripts/desensitize.py`，纯模式匹配、幂等）。
-> **历史提交没有重写**——`2026-12-07` 之前的 commit 里仍然能检索到旧路径和序列号，
-> 要彻底清除只能 `git filter-repo` 之后 force push，那件事尚未做。
+>
+> **2026-12-13：历史已全部重写。** 光清工作树不够——旧路径和序列号仍留在
+> 2026-12-07 之前的提交里。当天用 `git filter-repo` 重写了全部 160 个提交：
+>
+> ```sh
+> git filter-repo --force \
+>   --replace-text replacements.txt \
+>   --mailmap mailmap.txt
+> ```
+>
+> `replacements.txt` 把 `$HOME`、`<win-workdir>`、`<win-workdir>`、
+> 设备序列号、主机名分别替换成 `$HOME` / `<win-workdir>` / `<SERIAL>` / `<host>`；
+> `mailmap.txt` 把历史里的个人邮箱统一成 `@users.noreply.github.com`。
+> 重写后用 `git rev-list main | xargs git grep` 逐提交复扫六类模式，命中数全部为 0，
+> 且在 HEAD 上跑 `check-public-safety.py` 通过。
+>
+> **后果：所有提交哈希都变了。** 旧的 clone 必须重新拉取——
+> `git fetch --force && git reset --hard origin/main`，或干脆重新 clone。
+> 旧历史保留在重写前的本地镜像里，不对外发布。
 
 ## 一、脱敏约定
 
