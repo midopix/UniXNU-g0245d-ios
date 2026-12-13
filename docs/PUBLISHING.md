@@ -13,8 +13,9 @@
 >   --mailmap mailmap.txt
 > ```
 >
-> `replacements.txt` 把 `$HOME`、`<win-workdir>`、`<win-workdir>`、
-> 设备序列号、主机名分别替换成 `$HOME` / `<win-workdir>` / `<SERIAL>` / `<host>`；
+> `replacements.txt` 把构建机的家目录、WSL 挂载的 Windows 用户目录、Windows 风格
+> 同名路径、设备序列号、主机名，分别替换成 `$HOME` / `<win-workdir>` /
+> `<SERIAL>` / `<host>`（模式见下面的自检脚本）；
 > `mailmap.txt` 把历史里的个人邮箱统一成 `@users.noreply.github.com`。
 > 重写后用 `git rev-list main | xargs git grep` 逐提交复扫六类模式，命中数全部为 0，
 > 且在 HEAD 上跑 `check-public-safety.py` 通过。
