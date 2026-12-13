@@ -1,0 +1,5 @@
+row = 1u + idx * 3u;
+unsigned int save_q = g0245d_quiet_scroll;
+g0245d_quiet_scroll = save_q;
+#define G0245D_GRID_CW     66u
+#define G0245D_GRID_CH     32u

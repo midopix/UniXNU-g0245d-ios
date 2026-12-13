@@ -1,0 +1,4 @@
+G0245D_GRID_Y      800u
+G0245D_GRID_CH     48u
+G0245D_GRID_VER    34
+static unsigned int wiped = 96u;

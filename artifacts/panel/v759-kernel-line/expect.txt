@@ -1,0 +1,8 @@
+row = 1u + idx * 2u;
+unsigned int chunk = g0245d_grid_at + 12u;
+G0245D_GRID_COLS   12u
+G0245D_GRID_ROWS   21u
+G0245D_GRID_CW     88u
+G0245D_GRID_CH     60u
+G0245D_GRID_VER    33
+pitch + 16, 4, 1);

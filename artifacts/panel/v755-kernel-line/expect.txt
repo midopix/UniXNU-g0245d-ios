@@ -1,0 +1,4 @@
+v755 
+g0245d_quiet_scroll = 1;
+g0245d_quiet_scroll != 0 && g0245d_con_row < g0245d_pin_top
+G0245D_GRID_Y      1312u

@@ -1,0 +1,4 @@
+unsigned int c16 = g0245d_crc16(b, 29);
+unsigned long long g0245d_kflt_lr;
+for (i = 0; i < 4; i++) {
+b[25 + i] = (unsigned char)
