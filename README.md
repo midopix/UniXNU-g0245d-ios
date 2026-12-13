@@ -201,3 +201,16 @@ The running log — per-version judgement, the photo-by-photo reading notes,
 the hardware fact dump, the full rebuild guide and the boot images — is kept
 outside this repository and is intentionally not mirrored here.
 
+The one exception is the **panel telemetry** line, under
+[`docs/panel-telemetry/`](docs/panel-telemetry/): this board has no usable
+serial console and adb does not enumerate during early boot or after a panic,
+so every observation is a block matrix drawn on the display and photographed.
+The spec, the decoder and the per-version patches are only useful together,
+which is why they are published here rather than kept privately.
+
+Status as of 2026-12-13 (v761): the kernel boots without panicking. Userspace
+stops because dyld cannot resolve `/usr/lib/libSystem.B.dylib`; the container
+cannot be grown to hold the dylib plus shared cache, so the route forward is a
+real filesystem over UFS — and raw block reads (SCSI `READ(10)`) are confirmed
+working, which is the precondition for that route.
+
