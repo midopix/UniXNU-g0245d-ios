@@ -208,9 +208,28 @@ so every observation is a block matrix drawn on the display and photographed.
 The spec, the decoder and the per-version patches are only useful together,
 which is why they are published here rather than kept privately.
 
-Status as of 2026-12-13 (v761): the kernel boots without panicking. Userspace
-stops because dyld cannot resolve `/usr/lib/libSystem.B.dylib`; the container
-cannot be grown to hold the dylib plus shared cache, so the route forward is a
-real filesystem over UFS — and raw block reads (SCSI `READ(10)`) are confirmed
-working, which is the precondition for that route.
+Status as of 2026-12-14 (v783). The mockfs memory-root route is frozen by
+decision: all further progress goes through the real storage path only.
+
+The IOBlockStorageDriver-issued reads (doAsyncReadWrite) were the first
+exercise of that path after v779 unfroze IOKit, and every 4 KiB READ(10)
+failed with SCSI CHECK CONDITION (board: `sg1 oc0 st2 is5 db0 l0` — transport
+OCS=0, doorbell retired, status=2), while the probe-context reads kept
+working. Root cause, from this tree's own history:
+
+- the probe path clears IS (`UTP_TRANSFER_COMP`, write-1-to-clear) after
+  every command; `ufsblockCommand` never did, so every command after the
+  first "completed" instantly on the stale bit;
+- v415 already documented the device rejecting READ(10) with power-on UNIT
+  ATTENTION (sense 06/29) until a REQUEST SENSE reads it clear; the block
+  path had no sense handling at all.
+
+v783 (scripts/linux/patch_v783.py) brings the block path to SCSI discipline:
+clear IS after every command, capture sense key/ASC/ASCQ (v415 layout,
+response UPIU +34), and on CHECK CONDITION issue REQUEST SENSE and re-issue
+the command (up to 6 attempts, attempt count on the board row). The on-panel
+root diag rows now read `782 md… / rd… / 782 sg<stage> sk<key> as<ASC>
+aq<ASCQ> at<tries> …`. Per-version helpers patch_v774 … patch_v783 plus the
+generic patch_persona.py (AppleARMCPU `cpu`→`xpu` personality rewrite) and
+patch_amfi.py (skip the AMFI PMGR latch wait) cover today's steps.
 
