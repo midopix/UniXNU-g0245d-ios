@@ -43,3 +43,6 @@ __pycache__/
 *.key
 .env
 local.toml
+
+# small binary fixtures for storage-line runner
+!fixtures/*.bin
