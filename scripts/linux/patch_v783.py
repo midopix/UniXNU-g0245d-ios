@@ -25,13 +25,16 @@ v783 changes in the block path:
      782 sg<stage> oc<ocs> st<scsi> sk<key> as<ASC> aq<ASCQ> at<tries> is db l by
   5. grid bytes 27..31 = stage / sk / asc / ascq / attempts.
 """
+import os as _os
+BASE = _os.environ.get("G0245D_BASE", "/home/unixnu")
+
 import os
 import sys
 
-WORK = "/home/myth/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work"
+WORK = BASE + "/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work"
 ARM = os.path.join(WORK, "osfmk/arm/arm_init.c")
 BSD = os.path.join(WORK, "iokit/bsddev/IOKitBSDInit.cpp")
-UFS = "/home/myth/dev-v668/drivers/NativeUfs8996/NativeUfs8996.cpp"
+UFS = BASE + "/dev-v668/drivers/NativeUfs8996/NativeUfs8996.cpp"
 
 
 def read(p):

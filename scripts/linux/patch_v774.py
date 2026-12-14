@@ -26,10 +26,13 @@ Change 1 (arm_init.c): new g0245d_pin_val(idx, label, value) -- one labelled
 Change 2 (sleh.c): call it for pc / far / lr / esr before the panic, with a
 re-entrancy guard so a fault taken while painting cannot loop.
 """
+import os as _os
+BASE = _os.environ.get("G0245D_BASE", "/home/unixnu")
+
 import pathlib
 import sys
 
-W = pathlib.Path('/home/myth/g0245d-clean/UniXNU-runtime/out/g0245d/'
+W = pathlib.Path(BASE + '/g0245d-clean/UniXNU-runtime/out/g0245d/'
                  'ios-16.5-20F66/g0245d/tree/.cache/xnu-work')
 ARM = W / 'osfmk/arm/arm_init.c'
 SLEH = W / 'osfmk/arm64/sleh.c'

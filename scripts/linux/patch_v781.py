@@ -20,14 +20,17 @@ the wait and again right before the panic:
 Counters come from the driver itself (g0245d_blk_*), so "rd" is the honest
 answer to "did anything ever touch the device after the publish".
 """
+import os as _os
+BASE = _os.environ.get("G0245D_BASE", "/home/unixnu")
+
 import os
 import re
 import sys
 
-WORK = "/home/myth/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work"
+WORK = BASE + "/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work"
 ARM = os.path.join(WORK, "osfmk/arm/arm_init.c")
 BSD = os.path.join(WORK, "iokit/bsddev/IOKitBSDInit.cpp")
-UFS = "/home/myth/dev-v668/drivers/NativeUfs8996/NativeUfs8996.cpp"
+UFS = BASE + "/dev-v668/drivers/NativeUfs8996/NativeUfs8996.cpp"
 
 
 def read(p):

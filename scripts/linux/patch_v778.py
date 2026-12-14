@@ -1,8 +1,11 @@
+import os as _os
+BASE = _os.environ.get("G0245D_BASE", "/home/unixnu")
+
 import sys
 
 PATHS = [
-    "/home/myth/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/scripts/build-storage-bindings.py",
-    "/home/myth/dev-v668/scripts/build-storage-bindings.py",
+    BASE + "/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/scripts/build-storage-bindings.py",
+    BASE + "/dev-v668/scripts/build-storage-bindings.py",
 ]
 
 OLD_IMPORTS = """import argparse

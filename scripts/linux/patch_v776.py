@@ -1,6 +1,9 @@
+import os as _os
+BASE = _os.environ.get("G0245D_BASE", "/home/unixnu")
+
 import sys
 
-P = "/home/myth/dev-v668/drivers/NativeUfs8996/NativeUfs8996.cpp"
+P = BASE + "/dev-v668/drivers/NativeUfs8996/NativeUfs8996.cpp"
 s = open(P, encoding="utf-8").read()
 
 old = """  ufsblock_ocs = utrd32[2] & 0xfu;

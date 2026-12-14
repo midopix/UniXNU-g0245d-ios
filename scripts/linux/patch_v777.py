@@ -1,6 +1,9 @@
+import os as _os
+BASE = _os.environ.get("G0245D_BASE", "/home/unixnu")
+
 import sys
 
-P = "/home/myth/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work/osfmk/arm64/sleh.c"
+P = BASE + "/g0245d-clean/UniXNU-runtime/out/g0245d/ios-16.5-20F66/g0245d/tree/.cache/xnu-work/osfmk/arm64/sleh.c"
 s = open(P, encoding="utf-8", errors="surrogateescape").read()
 
 old = """		} else {
