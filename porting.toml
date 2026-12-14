@@ -225,6 +225,7 @@ procedure = [
   "Interim path for bring-up: CONFIG_XNU_SOURCE_MOCKFS=y gives the kernel an in-memory root (patch_v289 mdevadd, rd=md0), so mount root and PID1 exec can be exercised before any storage driver exists.",
 ]
 findings = [
+  "board.toml selects NativeUfs8996 again (the 6ddc2cc record change had pointed the stage-1 include at ShengUfs, the SM8550 driver): the selected component now matches drivers/NativeUfs8996 and the patch series this area owns, and no storage source or patch file changed with it.",
   "NativeUfs8996 is board-local source rather than a catalog entry: no MSM8996 UFS transport is registered in UniXNU's components.toml. The id stays in [components].include because the build depends on it, not because it is published upstream: configs/g0245d_defconfig force-loads build/native-ufs-8996/libNativeUfs8996.a and the bsd_init probes call ufs8996_ver / ufs8996_uic_* directly, so dropping the archive fails the link with symbol(s) not found. Registering the transport upstream is what would turn this into an ordinary component.",
   "2026-11-24 device observation: devfs_kernel_mount returns 0 and bsd_init completes (v303 mc vfs ret 0 -> v300 dkm km ret 0 -> v300 post devfs -> siginit / utaskbootstrap / mountroot_post_hook done -> v248 bsd init done).",
   "mdevstrategy serves a 4096-byte read at blkoff 0 from the mockfs memory disk (v312 devid 0 / count 4096 / bufmap ok / mdflags 1 / v313 read virt / v314 biodone ok).",
@@ -278,6 +279,7 @@ procedure = [
   "Read the ABL framebuffer log for base/size/stride; enable GopFramebuffer; then implement Mdp5 native path with dts/panel-ft8716.txt.",
 ]
 findings = [
+  "board.toml returns its stage-1 include to NativeUfs8996 without touching the display path: the panel DT nodes, the framebuffer geometry and the stage-1 set (no Mdp5 yet) are unchanged, and the display area still selects no component.",
   "Collect the first known-frame observation with geometry and colors.",
   "splash.img holds 3 RGB888 frames of 1080x1920 behind a 'SPLASH!!' header; the ABL/MDP decodes one frame into cont_splash_mem@0x83401000 - the handoff framebuffer is RGB888 (3 B/px) while the panel runs 24bpp rgb_swap_rgb, so GopFramebuffer must declare the actual splash pixel format.",
   "xbl.elf reserves 'Display Reserved' 0x80400000-0x80C00000 (8 MB, WRITE_THROUGH) as the XBL early framebuffer, distinct from the ABL->OS continuous splash cont_splash_mem@0x83401000 (36 MB). The UniXNU GOP handoff framebuffer is cont_splash_mem@0x83401000 with geometry 1080x1920 and RGB888 stride (from splash.img decode); XBL's Display Reserved region is not used by UniXNU and may be reclaimed.",
@@ -485,6 +487,7 @@ procedure = [
   "Pack the boot image; verify header, ramdisk_bytes and DTB round-trip; flash with fastboot.",
 ]
 findings = [
+  "board.toml selects NativeUfs8996 for the stage-1 include; scripts/package.sh and the hash pinned in ci/pins.toml are untouched, so the packaging inputs do not change, while any image packaged after this commit carries the MSM8996 driver id again.",
   "scripts/package.sh is the device-independent release entry point imported from the pinned tools baseline: it reads [package].unixnu from board.toml and forwards to `unixnu release`, so board changes stay in board.toml and the script is never edited per device. Its hash is pinned in ci/pins.toml.",
   "The archived build wrappers under docs/bringup/build-scripts/ are the transcript of the v456-v520 packaging line (per-version run-*.sh around the unixnu payload and bootimg steps). They were de-sensitised to $HOME in the same pass and are kept for traceability only; the live entry point is scripts/linux/auto-v212-pipeline.sh.",
   "Boot chain on G0245D is LK-based (not UEFI): xbl.elf -> emmc_appsboot.mbn (aboot) -> boot.img. BootShim therefore replaces the boot.img kernel slot; aboot still parses the ANDROID! header, verifies the image (boot_verifier.c / VERIFIED_BOOT_SIG) and patches the DTB chosen/bootargs before jumping to the kernel entry.",
