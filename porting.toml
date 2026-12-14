@@ -15,6 +15,7 @@ components = [
   "SoftwareAES",
   "XnuPrelink",
   "DarwinBoot",
+  "NativeUfs8996",
 ]
 paths = [
   "board.toml",
@@ -42,6 +43,7 @@ procedure = [
   "Extracted board.dtb from boot.img and transcribed board facts into dts/ and porting.toml.",
 ]
 findings = [
+  "board.toml selects the board-owned NativeUfs8996 instead of the SM8550 ShengUfs driver; NativeUfs8996, Adreno530, Blsp8996 and Msm8996Platform are registered in the pinned ci/fork/components.toml catalog (ci/pins.toml scope: tested MSM8996 component catalog additions), which the unchanged official record checker consumes.",
   "local.toml.example now names the -ios checkout and spells out the build contract that goes with an unpinned SoC feed: feeds.toml keeps REQUIRED_SOC_COMMIT until a reviewed commit lands, so local.modules.msm8996 is the supported override in the meantime. The sample also records the Ghidra path the firmware analysis workflow expects and the shared cache directory, which are the only two entries a fresh host has to edit.",
   "MSM8996 GICv3 uses #interrupt-cells = <3> (SM8550 uses 4): ArmCpu 3-cell path must be verified before enabling secondary CPUs.",
   "ShengUfs (UFS 3.x/4.x), Adreno740/AdrenoMetal (A7xx), DPU display and GENI serial do not cover MSM8996; new components are required (NativeUfs8996, Adreno530, Mdp5, BlspI2c).",
