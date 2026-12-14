@@ -183,7 +183,7 @@ include_dirs = ["soc:dts"]
 # Stage 1 minimal set (see README): platform, CPU, crypto, prelink, loader.
 # No SM8550-specific components (ShengUfs/Adreno740/...) are selected:
 # MSM8996 needs NativeUfs8996 / Adreno530 / Mdp5 / BlspI2c components first.
-include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "NativeUfs8996"]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "ShengUfs"]
 
 [adt]
 

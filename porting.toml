@@ -4,7 +4,7 @@ schema_version = 1
 name = "g0245d"
 soc = "msm8996"
 os_profile = "ios-16.5-20F66"
-summary = "Gree G0245D (格力手机·色界) iOS 16.5 (20F66) XNU bring-up on MSM8996. The LK/aboot BootShim contract is reverse-engineered and the stage-1 boot image builds and flashes end-to-end. v366 on-device photos prove the updated kernel executes and passes pmap/TLBI switching, then hits an EL1 data abort; v367 with ESR/FAR/PC/register diagnostics has been flashed and is awaiting fresh device evidence. The v304 boot-layer blocker is historical, not current."
+summary = "Gree G0245D (GREE) iOS 16.5 (20F66) XNU bring-up on MSM8996. Stage-1 LK/aboot BootShim contract proven end-to-end; kernel reaches IOKit with framebuffer console diagnostics (pinned rows + bit-grid). v783 adds block-path SCSI discipline (IS W1C, sense capture, REQUEST SENSE UA clear, retry<=6) after v782 proved the UFS transport retires commands but the SCSI layer returns CHECK CONDITION on READ(10) from an uncleared power-on UNIT ATTENTION. Next: boot v783, read the row-55 failure-scene counters, then iterate GPT/APFS root matching on the real UFS LUN."
 
 [[area]]
 id = "configuration"
@@ -31,7 +31,7 @@ inputs = [
   "UniXNU format 2 device template and sheng reference repository reviewed.",
 ]
 configuration = [
-  "board.toml selects soc=msm8996, os_profile=ipados-17.7.11-21H461, payload volume G0245D, dram_size 0x100000000, chip_id 820.",
+  "board.toml selects soc=msm8996, os_profile=ios-16.5-20F66, payload volume G0245D, dram_size 0x100000000, chip_id 820.",
   "dts/g0245d.dts includes msm8996.dtsi, 4 GB memory at 0x80000000, cpu0-only stage 1, real splash_region 0x83401000/0x23ff000.",
   "configs/g0245d_defconfig enables the stage 1 minimal kernel set.",
   "kernel_args extended with console=ttyHSL0,115200,n8 (stock cmdline, BLSP2 UART2).",
@@ -199,7 +199,7 @@ evidence = [
 [[area]]
 id = "storage"
 status = "implemented"
-components = ["NativeUfs8996", "VerifiedRoot"]
+components = ["ShengUfs", "VerifiedRoot", "VirtioMmioBlock"]
 paths = [
   "scripts/extract-qfil.sh",
   "scripts/linux/patch_v311.py",
