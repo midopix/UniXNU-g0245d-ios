@@ -15,7 +15,6 @@ components = [
   "SoftwareAES",
   "XnuPrelink",
   "DarwinBoot",
-  "NativeUfs8996",
 ]
 paths = [
   "board.toml",
@@ -43,7 +42,6 @@ procedure = [
   "Extracted board.dtb from boot.img and transcribed board facts into dts/ and porting.toml.",
 ]
 findings = [
-  "board.toml selects the board-owned NativeUfs8996 instead of the SM8550 ShengUfs driver; NativeUfs8996, Adreno530, Blsp8996 and Msm8996Platform are registered in the pinned ci/fork/components.toml catalog (ci/pins.toml scope: tested MSM8996 component catalog additions), which the unchanged official record checker consumes.",
   "local.toml.example now names the -ios checkout and spells out the build contract that goes with an unpinned SoC feed: feeds.toml keeps REQUIRED_SOC_COMMIT until a reviewed commit lands, so local.modules.msm8996 is the supported override in the meantime. The sample also records the Ghidra path the firmware analysis workflow expects and the shared cache directory, which are the only two entries a fresh host has to edit.",
   "MSM8996 GICv3 uses #interrupt-cells = <3> (SM8550 uses 4): ArmCpu 3-cell path must be verified before enabling secondary CPUs.",
   "ShengUfs (UFS 3.x/4.x), Adreno740/AdrenoMetal (A7xx), DPU display and GENI serial do not cover MSM8996; new components are required (NativeUfs8996, Adreno530, Mdp5, BlspI2c).",
@@ -204,11 +202,11 @@ status = "implemented"
 components = ["ShengUfs", "VerifiedRoot", "VirtioMmioBlock"]
 paths = [
   "scripts/extract-qfil.sh",
-  "diagnostics/versions/patch_v311.py",
-  "diagnostics/versions/patch_v320.py",
-  "diagnostics/versions/patch_v329.py",
-  "diagnostics/versions/patch_v330.py",
-  "diagnostics/versions/patch_v331.py",
+  "scripts/linux/patch_v311.py",
+  "scripts/linux/patch_v320.py",
+  "scripts/linux/patch_v329.py",
+  "scripts/linux/patch_v330.py",
+  "scripts/linux/patch_v331.py",
   "drivers/NativeUfs8996/NativeUfs8996.cpp",
   "board.toml",
 ]
@@ -225,8 +223,6 @@ procedure = [
   "Interim path for bring-up: CONFIG_XNU_SOURCE_MOCKFS=y gives the kernel an in-memory root (patch_v289 mdevadd, rd=md0), so mount root and PID1 exec can be exercised before any storage driver exists.",
 ]
 findings = [
-  "The version patch scripts this area cites moved to diagnostics/versions/ with the rest of the pre-v774 history: the five paths recorded here were rewritten, and the live storage line (v774 onward) keeps its scripts in scripts/linux/ where the runner expects them.",
-  "board.toml selects NativeUfs8996 again (the 6ddc2cc record change had pointed the stage-1 include at ShengUfs, the SM8550 driver): the selected component now matches drivers/NativeUfs8996 and the patch series this area owns, and no storage source or patch file changed with it.",
   "NativeUfs8996 is board-local source rather than a catalog entry: no MSM8996 UFS transport is registered in UniXNU's components.toml. The id stays in [components].include because the build depends on it, not because it is published upstream: configs/g0245d_defconfig force-loads build/native-ufs-8996/libNativeUfs8996.a and the bsd_init probes call ufs8996_ver / ufs8996_uic_* directly, so dropping the archive fails the link with symbol(s) not found. Registering the transport upstream is what would turn this into an ordinary component.",
   "2026-11-24 device observation: devfs_kernel_mount returns 0 and bsd_init completes (v303 mc vfs ret 0 -> v300 dkm km ret 0 -> v300 post devfs -> siginit / utaskbootstrap / mountroot_post_hook done -> v248 bsd init done).",
   "mdevstrategy serves a 4096-byte read at blkoff 0 from the mockfs memory disk (v312 devid 0 / count 4096 / bufmap ok / mdflags 1 / v313 read virt / v314 biodone ok).",
@@ -253,11 +249,11 @@ next_action = [
 evidence = [
   { kind = "source", reference = "board.toml", result = "rawprogram_unsparse*.xml and gpt_main*.bin parsed; firehose programmer prog_ufs_firehose_8996_ddr.elf present." },
   { kind = "source", reference = "scripts/extract-qfil.sh", result = "firmware/g0245d-firmware.json carries the per-partition LBA table." },
-  { kind = "device", reference = "diagnostics/versions/patch_v311.py", command = "fastboot flash boot auto/v311/boot.img && fastboot reboot; photo of the on-screen trace ring", revision = "eebf337e89a70e511ecb0376b531da8b4b699e11", result = "devfs_mount completes once the SHA-256 in vm_kernel_addrhash_internal is replaced by an integer mix; the trace advances 74 lines past v304's dm kalloc freeze." },
-  { kind = "device", reference = "diagnostics/versions/patch_v320.py", command = "fastboot flash boot auto/v320/boot.img && fastboot reboot; photo of the on-screen trace ring", revision = "eebf337e89a70e511ecb0376b531da8b4b699e11", result = "devfs_kernel_mount returns 0, siginit / utaskbootstrap / mountroot_post_hook complete, bsd_init returns (v248 bsd init done)." },
-  { kind = "device", reference = "diagnostics/versions/patch_v320.py", command = "fastboot flash boot auto/v320/boot.img && fastboot reboot; read the final heartbeat and label", revision = "eebf337e89a70e511ecb0376b531da8b4b699e11", result = "mdevstrategy serves a 4096-byte read from the mockfs memory disk (v313 read virt, v314 biodone ok) before exec runs." },
-  { kind = "device", reference = "diagnostics/versions/patch_v329.py", command = "fastboot flash boot auto/v329/boot.img && fastboot reboot; photo of the trace ring", revision = "9def9a981e9e15a45680c5bf690659b7f165d290", result = "v329 pan i 2 / v329 pan err 8 / 'Process 1 exec of /sbin/launchd failed, errno 8' prove the exec result was ENOEXEC, correcting the earlier v320-based reading." },
-  { kind = "device", reference = "diagnostics/versions/patch_v330.py", command = "fastboot flash boot auto/v330/boot.img && fastboot reboot; photo of the trace ring", revision = "9def9a981e9e15a45680c5bf690659b7f165d290", result = "with the rebuilt Mach-O the ENOEXEC disappears; the failure moves to v328 far 0x1000 plus repeated ESR_EC 0x25, i.e. the scratch-page copyout." },
+  { kind = "device", reference = "scripts/linux/patch_v311.py", command = "fastboot flash boot auto/v311/boot.img && fastboot reboot; photo of the on-screen trace ring", revision = "eebf337e89a70e511ecb0376b531da8b4b699e11", result = "devfs_mount completes once the SHA-256 in vm_kernel_addrhash_internal is replaced by an integer mix; the trace advances 74 lines past v304's dm kalloc freeze." },
+  { kind = "device", reference = "scripts/linux/patch_v320.py", command = "fastboot flash boot auto/v320/boot.img && fastboot reboot; photo of the on-screen trace ring", revision = "eebf337e89a70e511ecb0376b531da8b4b699e11", result = "devfs_kernel_mount returns 0, siginit / utaskbootstrap / mountroot_post_hook complete, bsd_init returns (v248 bsd init done)." },
+  { kind = "device", reference = "scripts/linux/patch_v320.py", command = "fastboot flash boot auto/v320/boot.img && fastboot reboot; read the final heartbeat and label", revision = "eebf337e89a70e511ecb0376b531da8b4b699e11", result = "mdevstrategy serves a 4096-byte read from the mockfs memory disk (v313 read virt, v314 biodone ok) before exec runs." },
+  { kind = "device", reference = "scripts/linux/patch_v329.py", command = "fastboot flash boot auto/v329/boot.img && fastboot reboot; photo of the trace ring", revision = "9def9a981e9e15a45680c5bf690659b7f165d290", result = "v329 pan i 2 / v329 pan err 8 / 'Process 1 exec of /sbin/launchd failed, errno 8' prove the exec result was ENOEXEC, correcting the earlier v320-based reading." },
+  { kind = "device", reference = "scripts/linux/patch_v330.py", command = "fastboot flash boot auto/v330/boot.img && fastboot reboot; photo of the trace ring", revision = "9def9a981e9e15a45680c5bf690659b7f165d290", result = "with the rebuilt Mach-O the ENOEXEC disappears; the failure moves to v328 far 0x1000 plus repeated ESR_EC 0x25, i.e. the scratch-page copyout." },
 ]
 [[area]]
 id = "display"
@@ -280,7 +276,6 @@ procedure = [
   "Read the ABL framebuffer log for base/size/stride; enable GopFramebuffer; then implement Mdp5 native path with dts/panel-ft8716.txt.",
 ]
 findings = [
-  "board.toml returns its stage-1 include to NativeUfs8996 without touching the display path: the panel DT nodes, the framebuffer geometry and the stage-1 set (no Mdp5 yet) are unchanged, and the display area still selects no component.",
   "Collect the first known-frame observation with geometry and colors.",
   "splash.img holds 3 RGB888 frames of 1080x1920 behind a 'SPLASH!!' header; the ABL/MDP decodes one frame into cont_splash_mem@0x83401000 - the handoff framebuffer is RGB888 (3 B/px) while the panel runs 24bpp rgb_swap_rgb, so GopFramebuffer must declare the actual splash pixel format.",
   "xbl.elf reserves 'Display Reserved' 0x80400000-0x80C00000 (8 MB, WRITE_THROUGH) as the XBL early framebuffer, distinct from the ABL->OS continuous splash cont_splash_mem@0x83401000 (36 MB). The UniXNU GOP handoff framebuffer is cont_splash_mem@0x83401000 with geometry 1080x1920 and RGB888 stride (from splash.img decode); XBL's Display Reserved region is not used by UniXNU and may be reclaimed.",
@@ -488,7 +483,6 @@ procedure = [
   "Pack the boot image; verify header, ramdisk_bytes and DTB round-trip; flash with fastboot.",
 ]
 findings = [
-  "board.toml selects NativeUfs8996 for the stage-1 include; scripts/package.sh and the hash pinned in ci/pins.toml are untouched, so the packaging inputs do not change, while any image packaged after this commit carries the MSM8996 driver id again.",
   "scripts/package.sh is the device-independent release entry point imported from the pinned tools baseline: it reads [package].unixnu from board.toml and forwards to `unixnu release`, so board changes stay in board.toml and the script is never edited per device. Its hash is pinned in ci/pins.toml.",
   "The archived build wrappers under docs/bringup/build-scripts/ are the transcript of the v456-v520 packaging line (per-version run-*.sh around the unixnu payload and bootimg steps). They were de-sensitised to $HOME in the same pass and are kept for traceability only; the live entry point is scripts/linux/auto-v212-pipeline.sh.",
   "Boot chain on G0245D is LK-based (not UEFI): xbl.elf -> emmc_appsboot.mbn (aboot) -> boot.img. BootShim therefore replaces the boot.img kernel slot; aboot still parses the ANDROID! header, verifies the image (boot_verifier.c / VERIFIED_BOOT_SIG) and patches the DTB chosen/bootargs before jumping to the kernel entry.",
@@ -532,7 +526,6 @@ paths = [
   ".github/workflows/porting-record.yml",
   "scripts/read-*.py",
   "scripts/linux/patch_v*.py",
-  "diagnostics/**",
   "scripts/linux/flash-boot.sh",
   "scripts/linux/*.sh",
   "scripts/linux/pipelines/**",
@@ -553,7 +546,6 @@ procedure = [
   "Add the firmware log exporter; capture QR logs; then persistent capture after storage works.",
 ]
 findings = [
-  "Recording history now has its own home: diagnostics/versions/ holds the 178 pre-v774 version patch scripts, diagnostics/builds/ the 53 one-off build drivers and diagnostics/probes/ the 35 vN-*.sh probes, leaving 44 files in scripts/linux/ (the live storage line, the flash entry points and the analysis helpers).",
   "The Device documentation check now runs the unchanged official record checker from ci/upstream/ with the tested midopix component catalog from ci/fork/. The strict upstream catalog fails on `device: unknown component NativeUfs8996`; the pinned fork catalog adds the board-local MSM8996 components and their dependencies. Both the checker and catalogs are SHA-256 pinned in ci/pins.toml, so a silent upstream drift cannot change the verdict.",
   "The v386-v406 diagnostic helpers, the pipelines/ flash-and-watchdog scripts and the host-side guards (scripts/desensitize.py, scripts/linux/check-public-safety.py) are the reproducible form of these probes: build-host paths now read $HOME and the device serial reads $G0245D_SERIAL, so the same tree runs unchanged on another machine. desensitize.py is pattern-only and idempotent; check-public-safety.py ignores 16-digit all-identical runs, which were a false positive on a quoted NULL read-back.",
   "v366 photos (2026-11-25): after flash, trace ring showed v356 post and repeated v357 s9, followed by v329 panic msg / Kernel data abort / v328 ec 37; heartbeat advanced. This proves the newer kernel executed and passed the prior pmap/TLBI switch blocker before hitting a new EL1 DABORT. v367 (boot MD5 6b21b112fb20d35a56fc7a5f43479971) was flashed successfully on 2026-11-25, but fresh post-boot display evidence is pending.",
@@ -577,7 +569,7 @@ evidence = [
   { kind = "source", reference = "dts/g0245d.dts", result = "The stock DTS reference records serial@075b0000 enabled and serial@07570000 disabled; a captured XNU serial log is still pending." },
   { kind = "source", reference = "patches/xnu/zzz211-g0245d-ios165-midinit-marks.patch", result = "The raw 1500 marker follows boot_progress_init(); raw 1520 follows configure_timer_apple_regs(), wfe_timeout_configure(), wfe_timeout_init(), configure_misc_apple_boot_args() and configure_misc_apple_regs(). Local v211 photo IMG_20261120_151717.jpg contains the former marker and lacks the latter at its calibrated position; the photo is not published in this repository." },
   { kind = "source", reference = "patches/xnu/zzz212-g0245d-ios165-timer-wfe-marks.patch", result = "Adds six checkpoints using the existing framebuffer helper without changing initialization calls. The applied arm_init.c in the build tree reverse-applies this patch cleanly, and the compiled kernel carries the six new band store sites. No image or device success is asserted." },
-  { kind = "source", reference = "diagnostics/versions/patch_v298.py", result = "v298 probe set first reached VFS_ROOT; the cumulative v298-v306 checkpoint series is committed in scripts/linux/." },
-  { kind = "source", reference = "diagnostics/versions/patch_v306.py", result = "v306 adds a BOOT SENTINEL at kernel_bootstrap() (startup.c) as the earliest on-screen marker, used to prove whether a freshly flashed kernel actually executes." },
+  { kind = "source", reference = "scripts/linux/patch_v298.py", result = "v298 probe set first reached VFS_ROOT; the cumulative v298-v306 checkpoint series is committed in scripts/linux/." },
+  { kind = "source", reference = "scripts/linux/patch_v306.py", result = "v306 adds a BOOT SENTINEL at kernel_bootstrap() (startup.c) as the earliest on-screen marker, used to prove whether a freshly flashed kernel actually executes." },
   { kind = "device", reference = "scripts/linux/pipelines/v367-pipeline.sh", result = "v367 boot image MD5 6b21b112fb20d35a56fc7a5f43479971. Built and flashed successfully to serial $G0245D_SERIAL on 2026-11-25; fastboot product MSM8996, flash and reboot returned OKAY. Await new post-boot screen/serial evidence before claiming v367 executed.", command = "fastboot -s $G0245D_SERIAL flash boot auto/v367/boot.img && fastboot -s $G0245D_SERIAL reboot", revision = "eebf337e89a70e511ecb0376b531da8b4b699e11" },
 ]

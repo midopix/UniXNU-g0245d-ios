@@ -43,15 +43,55 @@ bindings script itself runs during the kernel build.
 - `fat.img` (60 MB, FAT template) — fetch from the private repo's GitHub
   release `v783-sense`, or recreate: `mformat -i fat.img -C -T 61440` then
   `mmd -i fat.img ::/EFI/UniXNU ::/EFI/UniXNU/Payloads`.
-- `v764-realroot/boot.img` (41 MB base image) — release `v783-sense` asset.
+- `v764-realroot/boot.img` (41 MB base image) — release `dev-snapshot-v783` asset
+  (also still on `v783-sense`).
 - Small fixtures are committed here: `fixtures/adt-v770.bin` (12,688 B),
   `fixtures/fd-bootshim-v769.bin` (3,145,968 B). Copy them into `$G0245D_FIX`
   resp. `$G0245D_AUTO/v769-highmem/` before running.
 
+## SNAPSHOT MODE — the only proven way to resume perfectly (added 2026-12-15)
+
+Stage 1 (patch replay) works ONLY if your tree matches the exact state each patch
+was written against. The patches `v774..v783` do **not** span the full delta
+between a freshly-generated unixnu tree and the v783 build machine's tree —
+dozens of earlier bring-up rounds are baked into that tree's sources. Verified
+on 2026-12-15: replaying v774..v783 on anything but the historical states fails
+loudly (`patch_v775` asserts) or silently mis-patches.
+
+Therefore:
+
+- **DO NOT** try to reach v783 by replaying patches on a fresh `unixnu` setup.
+- **DO** use the snapshot: private repo `G0245D-xnu-bringup`, GitHub release
+  **`dev-snapshot-v783`**, asset `snapshot-v783.tar.gz` — byte-exact final state
+  of `dev-v668/` plus the runtime `tree/` (minus `tree/build/`, which is
+  rebuildable object output). The same release carries the base image:
+  `boot-v764-realroot.img` + `FLASH-v764.md` + `SHA256.txt` (boot.img
+  sha256 `1c37d1bf10154d4e10f4aed3bc6268f38c94061fd993839af7a9c18689eee802`).
+
+Resume procedure on a machine that already has the unixnu tool + feeds:
+
+1. Run unixnu setup for the IPSW once so `$G0245D_RUNTIME/out/.../tree` exists.
+2. Extract `snapshot-v783.tar.gz` (contains top-level `dev-v668/` and `tree/`).
+   Replace `$G0245D_DEV` with the snapshot `dev-v668/`; overlay snapshot `tree/`
+   onto the runtime tree (replace, keep nothing of the fresh tree except
+   `tree/build/` if present — it is regenerated).
+3. Run `bash scripts/storage-line.sh` with `SKIP_PATCHES=1` — the snapshot IS
+   the final state; patch replay would be destructive (asserts fire).
+4. Stages 2-6 (build, binary patches, FAT encode, boot.img pack, verify) are
+   unchanged and fully deterministic given the snapshot.
+
+### Fidelity proof (2026-12-15)
+
+The snapshot was verified by full extraction + byte-compare against the build
+machine's live tree before upload (result recorded in the release notes and in
+the private-repo HANDOFF). Any checksum mismatch at resume time means a broken
+transfer — re-download, do not patch around it.
+
 ## Pipeline stages (what the runner does)
 
 1. **Source patches** `v774→v783` in order (stamp file makes it resumable;
-   `FORCE_PATCHES=1` redo, `SKIP_PATCHES=1` skip).
+   `FORCE_PATCHES=1` redo, `SKIP_PATCHES=1` skip). **Snapshot-mode users MUST
+   set `SKIP_PATCHES=1`** — see SNAPSHOT MODE above.
    v774 console pin rows · v775 board layout · v776 UFS volatile alignment fix ·
    v777 undefined-instr instrumentation · v778/v778b storage-binding slide sync ·
    v781 root-mount diagnostics · v782 failure-scene capture + board remap ·
