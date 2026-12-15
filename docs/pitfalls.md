@@ -624,3 +624,21 @@ one trace on each side of the suspicious operation and one on the pinned
 row. One photograph then distinguishes "wrong image", "dies before the
 operation", "dies in the operation" and "was never broken". This is much
 cheaper and much more reliable than reverting speculative changes.
+
+## `hashinit(M_CACHE)` returns NULL during bring-up — always carry a static fallback
+
+Symptom: a data abort with `far=0x0` and `esr=0x96000005` (translation fault,
+level 1) in the first VFS operation after the storage device is published, at
+`_add_name_internal+0x2c4` (`ldr x22,[x26]`).
+
+Why: `hashinit()` returns NULL when it cannot get the page for the bucket
+array, and on failure it leaves `*hashmask` untouched, so the caller ends up
+with a NULL table pointer *and* a zero mask. `head = &table[hashval & 0]` is
+then NULL and `head->lh_first` reads address 0.
+
+This board has already hit it twice: the namecache hash (v257,
+`g0245d_nch_static`, 256 buckets) and the string-ref cache (v795,
+`g0245d_str_static_buf`, 256 buckets). Any new `hashinit(M_CACHE)` call added
+while the kernel is still bringing zones up needs the same fallback, and the
+resize path must skip `hashdestroy()` when the table is static — otherwise it
+frees static memory.

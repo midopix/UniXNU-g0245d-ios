@@ -208,28 +208,37 @@ so every observation is a block matrix drawn on the display and photographed.
 The spec, the decoder and the per-version patches are only useful together,
 which is why they are published here rather than kept privately.
 
-Status as of 2026-12-14 (v783). The mockfs memory-root route is frozen by
-decision: all further progress goes through the real storage path only.
+Status as of 2026-12-15 (v795). Two aborts were retired in this session.
 
-The IOBlockStorageDriver-issued reads (doAsyncReadWrite) were the first
-exercise of that path after v779 unfroze IOKit, and every 4 KiB READ(10)
-failed with SCSI CHECK CONDITION (board: `sg1 oc0 st2 is5 db0 l0` — transport
-OCS=0, doorbell retired, status=2), while the probe-context reads kept
-working. Root cause, from this tree's own history:
+The v793 recording ended in a `dc zva` inside `bzero` with
+`esr=0x9600004f` (DFSC 0xf, L0 permission fault). Cause: the kext-summary
+buffer is allocated RW, then write-protected at the end of
+`updateLoadedKextSummaries()`, and the next same-size reuse calls
+`vm_map_protect(..., VM_PROT_DEFAULT)` to widen it again — but
+`pmap_protect_options()` deliberately returns early for any protection that
+adds write (the VM layer is never supposed to widen a mapping behind pmap's
+back), so the PTE stays read-only. `is_vm_fault()` only lists
+`FSC_PERMISSION_FAULT_L1..L3`, so an L0 fault is not even classified as a VM
+fault and the kernel panics as an "Unclassified kernel abort". v794
+(`scripts/linux/patch_v794.py`) keeps that buffer writable (`VM_PROT_READ` ->
+`VM_PROT_DEFAULT`) and adds abort-entry instrumentation; the L0 fault is gone.
 
-- the probe path clears IS (`UTP_TRANSFER_COMP`, write-1-to-clear) after
-  every command; `ufsblockCommand` never did, so every command after the
-  first "completed" instantly on the stale bit;
-- v415 already documented the device rejecting READ(10) with power-on UNIT
-  ATTENTION (sense 06/29) until a REQUEST SENSE reads it clear; the block
-  path had no sense handling at all.
+v794 then died at `_add_name_internal+0x2c4`, `ldr x22,[x26]`, with
+`far=0x0 esr=0x96000005` (translation fault, level 1). `x10 = [x24+0xf0]`
+held `string_ref_table == NULL` and `[x26+0xe8]` held `string_table_mask == 0`,
+so `head = &string_ref_table[hash]` was NULL and the first
+`entry = head->lh_first` read address 0 — the first `cache_enter()` before
+mountroot. Cause: `init_string_table()` is a bare
+`hashinit(CONFIG_VFS_NAMES, M_CACHE, &string_table_mask)`, and at this stage
+`hashinit()` fails and does not write back `*hashmask`. The namecache hash hit
+the same wall earlier and already carries a static fallback; the string cache
+did not. v795 (`scripts/linux/patch_v795.py`) adds a 256-bucket static table
+for that case and skips resizing while it is in use (so `hashdestroy()` never
+frees static memory).
 
-v783 (scripts/linux/patch_v783.py) brings the block path to SCSI discipline:
-clear IS after every command, capture sense key/ASC/ASCQ (v415 layout,
-response UPIU +34), and on CHECK CONDITION issue REQUEST SENSE and re-issue
-the command (up to 6 attempts, attempt count on the board row). The on-panel
-root diag rows now read `782 md… / rd… / 782 sg<stage> sk<key> as<ASC>
-aq<ASCQ> at<tries> …`. Per-version helpers patch_v774 … patch_v783 plus the
-generic patch_persona.py (AppleARMCPU `cpu`→`xpu` personality rewrite) and
-patch_amfi.py (skip the AMFI PMGR latch wait) cover today's steps.
+The on-panel root diag rows still read `782 md… / rd… / 782 rd54 wr0 rf0` with
+`gs0 vo0`: the block device is still never written to, so the root volume has
+not been reached yet. General lesson recorded in `docs/pitfalls.md`: while the
+kernel is still bringing up zones, every `hashinit(M_CACHE)` caller needs a
+static fallback.
 
