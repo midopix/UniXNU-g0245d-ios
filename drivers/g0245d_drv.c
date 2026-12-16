@@ -113,12 +113,13 @@ g0245d_ufs_init(void)
 int G0245D_USED
 g0245d_gic_init(void)
 {
-	if (G0245D_GICD_PHYS == G0245D_TODO) {
-		/* 缺 GICD/GICC 基址 —— 本机 dts 里没有 gic 节点，只有
-		 * "GIC SPI 265" 这样的中断号引用。要拿到基址，得从
-		 * msm8996.dtsi 或 UEFI 侧 DT 里取，不能猜。 */
+	if (G0245D_GICD_PHYS == G0245D_TODO || G0245D_GICR_PHYS == G0245D_TODO) {
 		return G0245D_E_NOREG;
 	}
+	/* 常数已经齐了（GICv3：distributor 0x9bc0000，redistributor 0x9c00000，
+	 * stride 0x40000，PPI 27 给 armv8 timer）。缺的是 XNU 侧的 GICv3 驱动：
+	 * 上游 XNU 只有 GICv2 的 arm_gic，v3 要自己写 distributor 使能、
+	 * redistributor 的 SGI/PPI 配置和 IRQ 分发。 */
 	return G0245D_E_NOIMPL;
 }
 
@@ -129,7 +130,7 @@ g0245d_gic_init(void)
 int G0245D_USED
 g0245d_i2c_init(void)
 {
-	/* blsp2_i2c6，触摸和 PMIC 都挂在这条总线上 */
+	/* blsp2_i2c6 @0x75ba000, SPI 106 —— 触摸挂这条线 */
 	if (G0245D_I2C6_PHYS == G0245D_TODO) {
 		return G0245D_E_NOREG;
 	}
@@ -148,12 +149,24 @@ g0245d_gpio_init(void)
 int G0245D_USED
 g0245d_touch_init(void)
 {
-	/* FocalTech ft8716，走 i2c6 + 一条中断线（中断号 [todo]）。
-	 * 上一级没通就直接返回，避免"以为触摸坏了其实是 i2c 没起来"。 */
+	/* 两个来源对触摸芯片说法不一致（Synaptics DSX @0x20 / FocalTech ft8716），
+	 * 上机时两个地址各读一次 ID 就能定。中断线还没 pin 表，先留 TODO。 */
 	int rc = g0245d_i2c_init();
 	if (rc != G0245D_OK) {
 		return rc;
 	}
+	return G0245D_E_NOIMPL;
+}
+
+int G0245D_USED
+g0245d_gpu_init(void)
+{
+	if (G0245D_GPU_PHYS == G0245D_TODO) {
+		return G0245D_E_NOREG;
+	}
+	/* 常数齐了（Adreno 530 @0xb00000, irq 300；SMMU @0xb40000）。
+	 * 实现分两层：内核侧 NativeAdreno530（借 G0345D 的那份），
+	 * 用户态走 NativeMetal。要先把 SMMU 上下文和 GPU 时钟起来。 */
 	return G0245D_E_NOIMPL;
 }
 
@@ -169,7 +182,9 @@ g0245d_pmic_init(void)
 int G0245D_USED
 g0245d_usb_init(void)
 {
-	/* M4 的日志通道：DWC3 + CDC，通了就不用再拍屏 */
+	/* M4 的日志通道：DWC3 core @0x6a00000 (irq 181) + wrapper @0x6af8800。
+	 * 兄弟机型 G0345D 的 usb-ep0 记录显示 EP0 SetEpConfig 会卡在 DALEPENA=0，
+	 * USB2 PHY bit8 在 Start 后仍是 0 —— 这条路要先修 PHY 再谈 CDC。 */
 	if (G0245D_USB3_PHYS == G0245D_TODO) {
 		return G0245D_E_NOREG;
 	}
@@ -195,6 +210,7 @@ static const struct g0245d_drv_entry g0245d_drv_table[] = {
 	{ "usb",   G0245D_DRV_USB,   g0245d_usb_init   },
 	{ "pmic",  G0245D_DRV_PMIC,  g0245d_pmic_init  },
 	{ "gpio",  G0245D_DRV_GPIO,  g0245d_gpio_init  },
+	{ "gpu",   G0245D_DRV_GPU,   g0245d_gpu_init   },
 };
 
 /*
